@@ -7,11 +7,12 @@ use Drupal\Core\Form\ConfirmFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Datetime\DateHelper;
 use Drupal\Core\Datetime\DrupalDateTime;
-use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Url;
 use Drupal\file\Entity\File;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
+use Drupal\workbc_ssot\SsotUploadLog;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -54,17 +55,17 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   /**
    * Machine name of this upload, used for the form id.
    */
-  protected string $id;
+  protected static string $id;
 
   /**
    * Human title used in messages, e.g. 'Labour Market Monthly Update'.
    */
-  protected string $title;
+  protected static string $title;
 
   /**
-   * Label written to `sources.label`. May contain {year} / {month}.
+   * Optional label written to `sources.label`. May contain {year} / {month}.
    */
-  protected string $label;
+  protected string $label = '';
 
   /**
    * Optional author written to `sources.author`.
@@ -127,7 +128,23 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
    * {@inheritdoc}
    */
   public function getFormId() {
-    return 'ssot_' . $this->id . '_form';
+    return 'ssot_' . static::$id . '_form';
+  }
+
+  public static function getUploadId(): string {
+    return static::$id;
+  }
+
+  public static function getUploadTitle(): string {
+    return static::$title;
+  }
+
+  public static function getUploadRouteName(): string {
+    return 'workbc_ssot.' . static::$id;
+  }
+
+  public function getPeriodGranularity(): string {
+    return $this->period['granularity'];
   }
 
   /**
@@ -136,7 +153,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   public function access(AccountInterface $account): AccessResult {
     return AccessResult::allowedIfHasPermissions($account, [
       SsotUploadAccess::ADMIN_PERMISSION,
-      SsotUploadAccess::SHEET_PERMISSION_PREFIX . $this->id,
+      SsotUploadAccess::SHEET_PERMISSION_PREFIX . static::$id,
     ], 'OR');
   }
 
@@ -157,7 +174,9 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   /**
    * Route name of this form, used for the cancel link.
    */
-  abstract protected function getRouteName(): string;
+  protected function getRouteName(): string {
+    return static::getUploadRouteName();
+  }
 
   /**
    * {@inheritdoc}
@@ -167,21 +186,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     foreach ($this->toc as $endpoint => $entry) {
       if (isset($entry['range']) && preg_match('/^[A-Z]+[1-9][0-9]*:[A-Z]+$/', $entry['range'])) {
         $resolved_ranges[] = $endpoint . ': ' . $this->datasets[$endpoint]['range'];
-      }
-      $sheet = count($this->toc) > 1 ? $entry['sheet'] : '';
-      $rules = $this->fieldRules($entry);
-      $crosscheck = $this->crosschecks[$endpoint] ?? null;
-      $results = [];
-      if ($entry['shape'] === 'table') {
-        foreach ($this->datasets[$endpoint]['rows'] as $i => $row) {
-          $results = array_merge($results, $this->validateRules($rules, $row, null, $this->datasets[$endpoint]['first_row'] + $i, $sheet));
-        }
-      }
-      else {
-        $results = $this->validateRules($rules, $this->datasets[$endpoint]['rows'][0], $crosscheck, null, $sheet);
-      }
-      foreach ($results as $result) {
-        \Drupal::messenger()->addMessage($result['message'], $result['result'] === 'success' ? MessengerInterface::TYPE_STATUS : MessengerInterface::TYPE_WARNING);
       }
     }
     $arguments = [
@@ -205,12 +209,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $this->crosschecks = $form_state->get('crosschecks');
       $this->context = $form_state->get('context');
       $parent_form = parent::buildForm($form, $form_state);
-      $parent_form['toggle_warnings'] = [
-        '#type' => 'checkbox',
-        '#title' => $this->t('Show successful validations'),
-        '#default_value' => false,
-        '#attached' => ['library' => ['workbc_ssot/validation-toggle']]
-      ];
+      $parent_form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot') ?? []);
       return $parent_form;
     }
 
@@ -237,9 +236,9 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     $form['source_file'] = [
       '#type' => 'managed_file',
       '#name' => 'source_file',
-      '#title' => $this->t('@title Spreadsheet', ['@title' => $this->title]),
+      '#title' => $this->t('@title Spreadsheet', ['@title' => static::$title]),
       '#required' => true,
-      '#description' => $this->t('Please upload your @title spreadsheet (Excel .xlsx format).', ['@title' => $this->title]),
+      '#description' => $this->t('Please upload your @title spreadsheet (Excel .xlsx format).', ['@title' => static::$title]),
       '#upload_validators' => ['FileExtension' => ['extensions' => 'xlsx']],
       '#upload_location' => 'private://ssot/',
       '#progress_indicator' => 'throbber',
@@ -281,6 +280,41 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       '#type' => 'submit',
       '#value' => $this->t('Submit')
     ];
+    $form['validation_results'] = ['#type' => 'container'];
+
+    $request = \Drupal::request();
+    if ($request->query->has('ssot_resubmit')) {
+      if (!\Drupal::currentUser()->hasPermission(SsotUploadAccess::ADMIN_PERMISSION)) {
+        throw new NotFoundHttpException();
+      }
+      $oid = $request->query->get('ssot_resubmit');
+      if (!is_scalar($oid) || !ctype_digit((string) $oid)) {
+        throw new NotFoundHttpException();
+      }
+      $entry = \Drupal::database()->select('workbc_ssot_log', 'l')->fields('l')
+        ->condition('oid', $oid)->condition('dataset_name', static::$id)
+        ->condition('submitted', 1)->execute()->fetchObject();
+      $file = $entry && $entry->file_id ? File::load($entry->file_id) : NULL;
+      if (!$entry || !$file || !$file->access('download') || !is_file($file->getFileUri())) {
+        throw new NotFoundHttpException();
+      }
+      $form['year']['#default_value'] = (int) date('Y', $entry->dataset_period);
+      $form['year']['#min'] = min($form['year']['#min'], $form['year']['#default_value']);
+      if (isset($form['month'])) {
+        $form['month']['#default_value'] = (int) date('n', $entry->dataset_period);
+      }
+      $form['source_file']['#default_value'] = [$file->id()];
+      $form['timestamp']['#default_value'] = DrupalDateTime::createFromTimestamp($entry->file_timestamp);
+      $form['notes']['#default_value'] = $entry->notes;
+      $form['warn_only']['#default_value'] = (bool) $entry->override_errors;
+      $form['repo']['#default_value'] = $entry->update_repo === NULL ? $this->repo_default : (bool) $entry->update_repo;
+      if ($request->isMethod('GET')) {
+        $form['#attributes']['data-ssot-resubmit'] = '1';
+        $form['submit_upload']['#attributes']['data-ssot-resubmit-submit'] = '1';
+        $form['#attached']['library'][] = 'workbc_ssot/resubmit';
+      }
+      $form['#cache']['max-age'] = 0;
+    }
 
     return $form;
   }
@@ -293,18 +327,47 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     if (\Drupal::request()->request->get('_drupal_ajax')) {
       return;
     }
+    $trigger = $form_state->getTriggeringElement();
+    if (in_array($trigger['#name'] ?? '', ['source_file_upload_button', 'source_file_remove_button'], TRUE)) {
+      return;
+    }
 
     // Don't validate on confirmation step.
     if ($form_state->get('confirmation')) {
       return;
     }
 
+    $form_state->set('validation_snapshot', ['version' => 1, 'datasets' => [], 'errors' => []]);
+    try {
+      if (!$form_state->getErrors()) {
+        $this->validateUpload($form_state);
+      }
+    }
+    catch (\Throwable $e) {
+      \Drupal::logger('workbc')->error('Error validating @sheet: @error', [
+        '@sheet' => static::$id, '@error' => $e->getMessage(),
+      ]);
+      $form_state->setErrorByName('source_file', $this->t('❌ Could not validate the spreadsheet. Please refer to the logs for more information.'));
+    }
+    $this->recordValidationAttempt($form_state);
+    if ($form_state->getErrors()) {
+      $details = SsotUploadLog::validationDetails($form_state->get('validation_snapshot'));
+      $form['validation_results']['#markup'] = \Drupal::service('renderer')->renderInIsolation($details);
+    }
+  }
+
+  /**
+   * Read and validate the uploaded workbook.
+   */
+  protected function validateUpload(FormStateInterface $form_state): void {
     // Don't validate on missing file.
     if (empty($form_state->getValue('source_file'))) {
+      $form_state->setErrorByName('source_file', $this->t('A spreadsheet is required.'));
       return;
     }
     $file = File::load(reset($form_state->getValue('source_file')));
     if (empty($file)) {
+      $form_state->setErrorByName('source_file', $this->t('The uploaded spreadsheet could not be found.'));
       return;
     }
 
@@ -426,12 +489,17 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $warn_only = (bool) $form_state->getValue('warn_only');
         if ($entry['shape'] === 'table') {
           foreach ($datasets[$endpoint]['rows'] as $i => $row) {
-            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label, $warn_only));
+            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label));
           }
         }
         else {
-          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, $warn_only);
+          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label);
         }
+        $snapshot = $form_state->get('validation_snapshot');
+        $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
+          'result' => $result['result'], 'message' => (string) $result['message'],
+        ], $results);
+        $form_state->set('validation_snapshot', $snapshot);
         if (!$warn_only) {
           $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
             return $result['result'] === 'error';
@@ -451,9 +519,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
 
     // Display errors if any.
     if (!empty($errors)) {
-      foreach ($errors as $error) {
-        \Drupal::messenger()->addError($error);
-      }
       $form_state->setErrorByName('source_file', $this->t('Please re-upload the sheet once the errors above have been corrected.'));
       return;
     }
@@ -466,6 +531,57 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     $form_state->set('notes', $form_state->getValue('notes'));
     $form_state->set('timestamp', $form_state->getValue('timestamp')->getTimestamp());
     $form_state->set('repo', $form_state->getValue('repo'));
+  }
+
+  /**
+   * Persist a single explicit validation attempt, including early failures.
+   */
+  protected function recordValidationAttempt(FormStateInterface $form_state): void {
+    $snapshot = $form_state->get('validation_snapshot');
+    $snapshot['errors'] = array_values(array_map('strval', $form_state->getErrors()));
+    $has_errors = FALSE;
+    foreach ($snapshot['datasets'] as $results) {
+      if (in_array('error', array_column($results, 'result'), TRUE)) {
+        $has_errors = TRUE;
+        break;
+      }
+    }
+    $overridden = $has_errors && !$snapshot['errors'] && (bool) $form_state->getValue('warn_only');
+    $valid = $snapshot['errors'] || ($has_errors && !$overridden) ? 'failure' : ($overridden ? 'overridden' : 'success');
+
+    $fids = $form_state->getValue('source_file');
+    $file = is_array($fids) && $fids ? File::load(reset($fids)) : NULL;
+    if ($file) {
+      $file->setPermanent();
+      $file->save();
+    }
+    $year = $form_state->getValue('year');
+    $month = $this->period['granularity'] === 'month' ? $form_state->getValue('month') : NULL;
+    $period = is_numeric($year) && (int) $year > 0 && ($month === NULL || (is_numeric($month) && (int) $month >= 1 && (int) $month <= 12))
+      ? $this->buildContext((int) $year, $month === NULL ? NULL : (int) $month)['log_period'] : 0;
+    $timestamp = $form_state->getValue('timestamp');
+    $connection = \Drupal::database();
+    $id = $connection->insert('workbc_ssot_log')->fields([
+      'uid' => \Drupal::currentUser()->id(),
+      'timestamp' => \Drupal::time()->getRequestTime(),
+      'dataset_name' => static::$id,
+      'dataset_period' => $period,
+      'file_id' => $file ? $file->id() : 0,
+      'file_timestamp' => $timestamp instanceof \DateTimeInterface || $timestamp instanceof \Drupal\Component\Datetime\DateTimePlus ? $timestamp->getTimestamp() : 0,
+      'notes' => (string) ($form_state->getValue('notes') ?? ''),
+      'valid' => $valid,
+      'validation_results' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+      'submitted' => 0,
+      'override_errors' => (int) (bool) $form_state->getValue('warn_only'),
+      'update_repo' => (int) (bool) $form_state->getValue('repo'),
+      'latest' => 0,
+    ])->execute();
+    if ($file) {
+      \Drupal::service('file.usage')->add($file, 'workbc_ssot', 'upload_log', $id);
+    }
+    $form_state->set('validation_snapshot', $snapshot);
+    $form_state->set('log_id', $id);
+    \Drupal\Core\Cache\Cache::invalidateTags(['rendered', 'workbc_ssot_log']);
   }
 
   /**
@@ -488,6 +604,10 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     $written = [];
 
     try {
+      $log_id = $form_state->get('log_id');
+      if (!$log_id) {
+        throw new \LogicException('The validation attempt is missing from the upload log.');
+      }
       $source_metadata = [];
       foreach ($this->toc as $endpoint => $entry) {
         $source_metadata[$endpoint] = $this->sourceMetadata($endpoint, $entry, $this->datasets[$endpoint]);
@@ -537,34 +657,44 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $written[] = $endpoint;
       }
 
-      // Mark the file as permanent.
-      $file->setPermanent();
-      $file->save();
-
-      // Save to the SSoT operations log.
+      // Mark this validation attempt as submitted.
       /** @var \Drupal\Core\Database\Connection $connection */
       $connection = \Drupal::service('database');
       $log_period = $context['log_period'];
-      $dataset_name = implode(', ', array_keys($this->toc));
-      $log_id = $connection->insert('workbc_ssot_log')
-      ->fields([
-        'uid' => \Drupal::currentUser()->id(),
-        'timestamp' => \Drupal::time()->getRequestTime(),
-        'dataset_name' => $dataset_name,
-        'dataset_period' => $log_period,
-        'file_id' => $file->id(),
-        'file_timestamp' => $form_state->get('timestamp'),
-        'notes' => $form_state->get('notes') ?? '',
-      ])
-      ->execute();
-      $connection->update('workbc_ssot_log')
-      ->fields([
-        'latest' => 0,
-      ])
-      ->condition('dataset_name', $dataset_name)
-      ->condition('dataset_period', $log_period)
-      ->condition('oid', $log_id, '<>')
-      ->execute();
+      $lock_name = 'workbc_ssot_log:' . static::$id . ':' . $log_period;
+      $lock = \Drupal::lock();
+      if (!$lock->acquire($lock_name)) {
+        throw new \RuntimeException('Could not lock the upload log for this datasheet and period.');
+      }
+      try {
+        $transaction = $connection->startTransaction();
+        try {
+          $updated = $connection->update('workbc_ssot_log')
+            ->fields(['submitted' => 1, 'latest' => 1])
+            ->condition('oid', $log_id)
+            ->condition('dataset_name', static::$id)
+            ->condition('submitted', 0)
+            ->execute();
+          if ($updated !== 1) {
+            throw new \LogicException('The validation attempt could not be marked as submitted.');
+          }
+          $connection->update('workbc_ssot_log')
+            ->fields(['latest' => 0])
+            ->condition('dataset_name', static::$id)
+            ->condition('dataset_period', $log_period)
+            ->condition('submitted', 1)
+            ->condition('oid', $log_id, '<>')
+            ->execute();
+          $transaction->commitOrRelease();
+        }
+        catch (\Throwable $e) {
+          $transaction->rollBack();
+          throw $e;
+        }
+      }
+      finally {
+        $lock->release($lock_name);
+      }
 
       // Enqueue a job to update the SSoT repo.
       if ($form_state->get('repo')) {
@@ -588,19 +718,19 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
           $query['month'] = $month;
         }
         \Drupal::messenger()->addMessage($this->t('@title successfully updated for <strong>@period</strong>. <a href="@url">Click here</a> to see it!', [
-          '@title' => $this->title,
+          '@title' => static::$title,
           '@period' => $period_label,
           '@url' => Url::fromUri('internal:' . $this->frontend_path, ['query' => $query])->toString()
         ]));
       }
       else {
         \Drupal::messenger()->addMessage($this->t('@title successfully updated for <strong>@period</strong>.', [
-          '@title' => $this->title,
+          '@title' => static::$title,
           '@period' => $period_label,
         ]));
       }
       \Drupal::logger('workbc')->info('@title successfully updated for <strong>@period</strong> (@datasets) with file <a href="@uri">@filename</a>.', [
-        '@title' => $this->title,
+        '@title' => static::$title,
         '@period' => $period_label,
         '@datasets' => implode(', ', $written),
         '@uri' => \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri()),
@@ -611,10 +741,13 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     }
     catch (\Exception $e) {
       \Drupal::messenger()->addError($this->t('❌ An error occurred while updating @title. Datasets already written: @written. Please refer to the logs for more information.', [
-        '@title' => $this->title,
+        '@title' => static::$title,
         '@written' => empty($written) ? $this->t('none') : implode(', ', $written),
       ]));
       \Drupal::logger('workbc')->error($e->getMessage());
+    }
+    if (\Drupal::request()->query->has('ssot_resubmit')) {
+      $form_state->setRedirect($this->getRouteName());
     }
   }
 

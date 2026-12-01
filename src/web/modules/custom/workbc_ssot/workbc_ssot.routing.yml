@@ -1,18 +1,30 @@
+route_callbacks:
+  - '\Drupal\workbc_ssot\SsotUploadForms::routes'
+
+workbc_ssot.log_view:
+  path: '/admin/config/workbc/ssot/log/{oid}'
+  defaults:
+    _title: 'SSoT: Upload Record'
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::view'
+  requirements:
+    _permission: 'administer ssot settings'
+    oid: '\d+'
+
+workbc_ssot.log_resubmit:
+  path: '/admin/config/workbc/ssot/log/{oid}/resubmit'
+  defaults:
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::resubmit'
+  requirements:
+    _permission: 'administer ssot settings'
+    oid: '\d+'
+
 workbc_ssot.uploads:
   path: '/admin/config/workbc/ssot/upload'
   defaults:
-    _title: 'SSoT: Upload Datasets'
+    _title: 'SSoT: Upload Datasheets'
     _controller: '\Drupal\system\Controller\SystemController::systemAdminMenuBlockPage'
   requirements:
     _custom_access: 'workbc_ssot.upload_access:access'
-
-workbc_ssot.monthly_labour_market_updates:
-  path: '/admin/config/workbc/ssot/monthly-labour-market-updates'
-  defaults:
-    _title: 'SSoT: Labour Market Monthly Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadLmmuForm'
-  requirements:
-    _custom_access: '\Drupal\workbc_ssot\Form\SsotUploadLmmuForm::access'
 
 workbc_ssot.refresh:
   path: '/admin/config/workbc/ssot/refresh'
@@ -22,34 +34,3 @@ workbc_ssot.refresh:
   requirements:
     _permission: 'administer ssot settings'
 
-workbc_ssot.industry_outlook:
-  path: '/admin/config/workbc/ssot/industry-outlook'
-  defaults:
-    _title: 'SSoT: Industry Profile Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadIndustryProfileForm'
-  requirements:
-    _custom_access: '\Drupal\workbc_ssot\Form\SsotUploadIndustryProfileForm::access'
-
-workbc_ssot.labour_force_survey:
-  path: '/admin/config/workbc/ssot/labour-force-survey'
-  defaults:
-    _title: 'SSoT: Labour Force Survey Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadLabourForceSurveyForm'
-  requirements:
-    _custom_access: '\Drupal\workbc_ssot\Form\SsotUploadLabourForceSurveyForm::access'
-
-workbc_ssot.high_opportunity_occupations:
-  path: '/admin/config/workbc/ssot/high-opportunity-occupations'
-  defaults:
-    _title: 'SSoT: High Opportunity Occupations Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadHighOpportunityOccupationsForm'
-  requirements:
-    _custom_access: '\Drupal\workbc_ssot\Form\SsotUploadHighOpportunityOccupationsForm::access'
-
-workbc_ssot.career_profile:
-  path: '/admin/config/workbc/ssot/career-profile'
-  defaults:
-    _title: 'SSoT: Career Profile Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadCareerProfileForm'
-  requirements:
-    _custom_access: '\Drupal\workbc_ssot\Form\SsotUploadCareerProfileForm::access'

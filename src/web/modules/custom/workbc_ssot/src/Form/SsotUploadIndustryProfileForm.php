@@ -12,10 +12,9 @@ namespace Drupal\workbc_ssot\Form;
  */
 class SsotUploadIndustryProfileForm extends SsotUploadFormBase {
 
-  protected string $id = 'industry_outlook';
-  protected string $title = 'Industry Profile Yearly Update';
+  protected static string $id = 'industry_outlook';
+  protected static string $title = 'B.C. Labour Market Outlook: Industry Profile';
   protected string $label = 'B.C. Labour Market Outlook';
-  protected ?string $frontend_path = '/research-labour-market/bcs-economy/industry-profile-yearly-update';
 
   protected array $period = [
     'granularity' => 'year',
@@ -42,10 +41,4 @@ class SsotUploadIndustryProfileForm extends SsotUploadFormBase {
     ],
   ];
 
-  /**
-   * {@inheritdoc}
-   */
-  protected function getRouteName(): string {
-    return 'workbc_ssot.industry_outlook';
-  }
 }

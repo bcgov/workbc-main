@@ -148,8 +148,8 @@ display:
           relationship: none
           group_type: group
           admin_label: ''
-          plugin_id: standard
-          label: Dataset
+          plugin_id: workbc_ssot_datasheet_name
+          label: Datasheet
           exclude: false
           alter:
             alter_text: false
@@ -515,17 +515,35 @@ display:
           date_format: fallback
           custom_date_format: ''
           timezone: ''
+        valid:
+          id: valid
+          table: workbc_ssot_log
+          field: valid
+          relationship: none
+          plugin_id: workbc_ssot_validation_status
+          label: 'Valid?'
+          exclude: false
+        operations:
+          id: operations
+          table: workbc_ssot_log
+          field: operations
+          relationship: none
+          plugin_id: workbc_ssot_log_operations
+          label: Operations
+          exclude: false
       pager:
-        type: mini
+        type: full
         options:
           offset: 0
           pagination_heading_level: h4
-          items_per_page: 10
+          items_per_page: 20
           total_pages: null
           id: 0
           tags:
             next: ››
             previous: ‹‹
+            first: '« First'
+            last: 'Last »'
           expose:
             items_per_page: false
             items_per_page_label: 'Items per page'
@@ -534,6 +552,7 @@ display:
             items_per_page_options_all_label: '- All -'
             offset: false
             offset_label: Offset
+          quantity: 9
       exposed_form:
         type: basic
         options:
@@ -582,7 +601,7 @@ display:
           exposed: true
           expose:
             operator_id: dataset_name_op
-            label: Dataset
+            label: Datasheet
             description: ''
             use_operator: false
             operator: dataset_name_op
@@ -595,6 +614,44 @@ display:
             remember_roles:
               authenticated: authenticated
             reduce: false
+          is_grouped: false
+          group_info:
+            label: ''
+            description: ''
+            identifier: ''
+            optional: true
+            widget: select
+            multiple: false
+            remember: false
+            default_group: All
+            default_group_multiple: {  }
+            group_items: {  }
+        latest:
+          id: latest
+          table: workbc_ssot_log
+          field: latest
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: boolean
+          operator: '='
+          value: All
+          group: 1
+          exposed: true
+          expose:
+            operator_id: ''
+            label: 'Latest?'
+            description: ''
+            use_operator: false
+            operator: latest_op
+            operator_limit_selection: false
+            operator_list: {  }
+            identifier: latest
+            required: false
+            remember: false
+            multiple: false
+            remember_roles:
+              authenticated: authenticated
           is_grouped: false
           group_info:
             label: ''
@@ -646,44 +703,29 @@ display:
             default_group: All
             default_group_multiple: {  }
             group_items: {  }
-        latest:
-          id: latest
+        valid:
+          id: valid
           table: workbc_ssot_log
-          field: latest
+          field: valid
           relationship: none
-          group_type: group
-          admin_label: ''
-          plugin_id: boolean
-          operator: '='
-          value: All
+          plugin_id: workbc_ssot_validation
+          operator: in
+          value: {  }
           group: 1
           exposed: true
           expose:
-            operator_id: ''
-            label: 'Latest?'
-            description: ''
+            operator_id: valid_op
+            label: 'Valid?'
             use_operator: false
-            operator: latest_op
-            operator_limit_selection: false
-            operator_list: {  }
-            identifier: latest
+            operator: valid_op
+            identifier: valid
             required: false
             remember: false
             multiple: false
-            remember_roles:
-              authenticated: authenticated
-          is_grouped: false
-          group_info:
-            label: ''
-            description: ''
-            identifier: ''
-            optional: true
-            widget: select
-            multiple: false
-            remember: false
-            default_group: All
-            default_group_multiple: {  }
-            group_items: {  }
+      filter_groups:
+        operator: AND
+        groups:
+          1: AND
       style:
         type: table
         options:
@@ -698,6 +740,8 @@ display:
             notes: notes
             filename: filename
             file_timestamp: file_timestamp
+            valid: valid
+            operations: operations
           default: timestamp
           info:
             timestamp:
@@ -749,6 +793,20 @@ display:
               separator: ''
               empty_column: false
               responsive: ''
+            valid:
+              sortable: true
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
+            operations:
+              sortable: false
+              default_sort_order: asc
+              align: ''
+              separator: ''
+              empty_column: false
+              responsive: ''
           override: true
           sticky: false
           summary: ''
@@ -783,7 +841,7 @@ display:
           group_type: group
           admin_label: File
           plugin_id: standard
-          required: true
+          required: false
       header: {  }
       footer: {  }
       display_extenders: {  }

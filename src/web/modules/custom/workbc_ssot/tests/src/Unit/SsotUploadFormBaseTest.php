@@ -5,8 +5,13 @@ namespace Drupal\Tests\workbc_ssot\Unit;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Transaction;
+use Drupal\Core\Database\Transaction\TransactionManagerInterface;
 use Drupal\Core\Database\Query\Insert;
 use Drupal\Core\Database\Query\Update;
+use Drupal\Core\Lock\LockBackendInterface;
+use Drupal\Core\Render\RendererInterface;
+use Drupal\file\FileUsage\FileUsageInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\EntityTypeRepositoryInterface;
@@ -248,7 +253,8 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $this->form()->rules($entry);
   }
 
-  public function testResolvedRangeIsUsedForSourceAndQueuedUpload(): void {
+  #[DataProvider('submissionOutcomeProvider')]
+  public function testResolvedRangeIsUsedForSourceAndQueuedUpload(bool $fail, bool $resubmit): void {
     $entry = $this->tableEntry(['range' => 'A3:D']);
     $form = $this->getMockBuilder(TestGenericForm::class)
       ->setConstructorArgs([['example' => $entry]])
@@ -257,8 +263,11 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $form->setStringTranslation($this->getStringTranslationStub());
     $data = $form->read($form->sheet($this->workbookFixture(), 'Data'), $entry, $form->context(2024));
     $calls = [];
-    $form->method('ssot')->willReturnCallback(function ($url, $timeout = null, $method = 'GET', $body = null) use (&$calls) {
+    $form->method('ssot')->willReturnCallback(function ($url, $timeout = null, $method = 'GET', $body = null) use (&$calls, $fail) {
       $calls[] = [$url, $method, $body];
+      if ($fail && $url === 'sources' && $method === 'POST') {
+        throw new \RuntimeException('Source write failed');
+      }
       return new Response(200, [], '[]');
     });
 
@@ -277,12 +286,19 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $update = $this->createMock(Update::class);
     $update->method('fields')->willReturnSelf();
     $update->method('condition')->willReturnSelf();
+    $update->method('execute')->willReturn(1);
     $database = $this->createMock(Connection::class);
     $database->method('insert')->willReturn($insert);
-    $database->method('update')->willReturn($update);
+    $database->expects($fail ? $this->never() : $this->exactly(2))->method('update')->willReturn($update);
+    $transaction_manager = $this->createMock(TransactionManagerInterface::class);
+    $database->method('transactionManager')->willReturn($transaction_manager);
+    $transaction = new Transaction($database, 'test', 'test');
+    $database->method('startTransaction')->willReturn($transaction);
+    $lock = $this->createMock(LockBackendInterface::class);
+    $lock->method('acquire')->willReturn(TRUE);
     $queued = null;
     $queue = $this->createMock(QueueInterface::class);
-    $queue->expects($this->once())->method('createItem')->willReturnCallback(function ($item) use (&$queued) {
+    $queue->expects($fail ? $this->never() : $this->once())->method('createItem')->willReturnCallback(function ($item) use (&$queued) {
       $queued = $item;
       return 1;
     });
@@ -297,18 +313,22 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $logger_factory = $this->createMock(LoggerChannelFactoryInterface::class);
     $logger_factory->method('get')->willReturn($this->createMock(LoggerChannelInterface::class));
     $messenger = $this->createMock(MessengerInterface::class);
-    $messenger->expects($this->never())->method('addError');
+    $messenger->expects($fail ? $this->once() : $this->never())->method('addError');
+    $requests = new RequestStack();
+    $requests->push(new Request($resubmit ? ['ssot_resubmit' => '42'] : []));
     $container = \Drupal::getContainer();
     foreach ([
       'entity_type.manager' => $manager,
       'entity_type.repository' => $repository,
       'database' => $database,
+      'lock' => $lock,
       'queue' => $queue_factory,
       'current_user' => $account,
       'datetime.time' => $time,
       'file_url_generator' => $urls,
       'logger.factory' => $logger_factory,
       'messenger' => $messenger,
+      'request_stack' => $requests,
       'cache_tags.invalidator' => $this->createMock(CacheTagsInvalidatorInterface::class),
     ] as $id => $service) {
       $container->set($id, $service);
@@ -321,16 +341,35 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $state->set('datasets', ['example' => $data]);
     $state->set('context', $form->context(2024));
     $state->set('file_id', 1);
+    $state->set('log_id', 1);
     $state->set('timestamp', 1700000000);
     $state->set('repo', true);
     $form_array = [];
     $form->submitForm($form_array, $state);
 
+    if ($resubmit) {
+      $this->assertSame('workbc_ssot.generic', $state->getRedirect()->getRouteName());
+      $this->assertArrayNotHasKey('ssot_resubmit', $state->getRedirect()->getOption('query') ?? []);
+    }
+    else {
+      $this->assertNull($state->getRedirect());
+    }
     $source_calls = array_values(array_filter($calls, fn($call) => $call[0] === 'sources' && $call[1] === 'POST'));
     $this->assertCount(1, $source_calls);
     $source = json_decode($source_calls[0][2], true, 512, JSON_THROW_ON_ERROR);
     $this->assertSame('A3:D5', $source['range']);
-    $this->assertSame('A3:D5', $queued['datasets'][0]['range']);
+    if (!$fail) {
+      $this->assertSame('A3:D5', $queued['datasets'][0]['range']);
+    }
+  }
+
+  public static function submissionOutcomeProvider(): array {
+    return [
+      'successful upload' => [FALSE, FALSE],
+      'partial upload' => [TRUE, FALSE],
+      'successful resubmission' => [FALSE, TRUE],
+      'partial resubmission' => [TRUE, TRUE],
+    ];
   }
 
   public function testIgnoredColumnsAreExcludedFromRowsValidationAndPayload(): void {
@@ -478,11 +517,19 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       $logger_factory = $this->createMock(LoggerChannelFactoryInterface::class);
       $logger_factory->method('get')->willReturn($this->createMock(LoggerChannelInterface::class));
       $messenger = $this->createMock(MessengerInterface::class);
-      $messages = [];
-      $messenger->method('addMessage')->willReturnCallback(function ($message, $type = 'status') use (&$messages) {
-        $messages[] = [(string) $message, $type];
-        return $this->createMock(MessengerInterface::class);
+      $insert = $this->createMock(Insert::class);
+      $saved = [];
+      $insert->method('fields')->willReturnCallback(function ($fields) use (&$saved, $insert) {
+        $saved = $fields;
+        return $insert;
       });
+      $insert->method('execute')->willReturn(1);
+      $database = $this->createMock(Connection::class);
+      $database->method('insert')->willReturn($insert);
+      $account = $this->createMock(AccountInterface::class);
+      $account->method('id')->willReturn(2);
+      $time = $this->createMock(TimeInterface::class);
+      $time->method('getRequestTime')->willReturn(1700000000);
       $container = \Drupal::getContainer();
       foreach ([
         'entity_type.manager' => $manager,
@@ -491,6 +538,12 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
         'request_stack' => $requests,
         'logger.factory' => $logger_factory,
         'messenger' => $messenger,
+        'database' => $database,
+        'file.usage' => $this->createMock(FileUsageInterface::class),
+        'renderer' => $this->createMock(RendererInterface::class),
+        'current_user' => $account,
+        'datetime.time' => $time,
+        'cache_tags.invalidator' => $this->createMock(CacheTagsInvalidatorInterface::class),
       ] as $id => $service) {
         $container->set($id, $service);
       }
@@ -512,13 +565,10 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       $form_array = [];
       $form->validateForm($form_array, $state);
       $this->assertSame($blocked, isset($state->getErrors()['source_file']));
-      if (!$blocked) {
-        $form->confirmationDescription($state->get('datasets'), $state->get('context'));
-        $this->assertSame('warning', $messages[0][1]);
-        $this->assertStringContainsString($skip ? 'No explanation given.' : 'Custom failure', $messages[0][0]);
-        if ($skip) {
-          $this->assertCount(1, $messages);
-        }
+      $this->assertSame($blocked ? 'failure' : ($global_warning ? 'overridden' : 'success'), $saved['valid']);
+      if (!$invalid) {
+        $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
+        $this->assertStringContainsString($skip ? 'No explanation given.' : 'Custom failure', $snapshot['datasets']['example'][0]['message']);
       }
     }
     finally {

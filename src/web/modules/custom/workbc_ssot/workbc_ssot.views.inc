@@ -85,10 +85,10 @@ function workbc_ssot_views_data() {
       ],
     ],
     'dataset_name' => [
-      'title' => t('Dataset(s)'),
-      'help' => t('Dataset(s) (aka SSoT endpoints) updated by this upload (comma-separated).'),
+      'title' => t('Datasheet'),
+      'help' => t('Machine ID of the uploaded datasheet.'),
       'field' => [
-        'id' => 'standard',
+        'id' => 'workbc_ssot_datasheet_name',
       ],
       'argument' => [
         'id' => 'string',
@@ -172,6 +172,29 @@ function workbc_ssot_views_data() {
       ],
       'sort' => [
         'id' => 'standard',
+      ],
+    ],
+    'valid' => [
+      'title' => t('Valid?'),
+      'help' => t('Outcome of validation.'),
+      'field' => ['id' => 'workbc_ssot_validation_status'],
+      'filter' => ['id' => 'workbc_ssot_validation'],
+      'sort' => ['id' => 'standard'],
+    ],
+    'submitted' => [
+      'title' => t('Submitted'),
+      'help' => t('Whether the datasheet was submitted.'),
+      'field' => ['id' => 'boolean'],
+      'filter' => ['id' => 'boolean'],
+      'sort' => ['id' => 'standard'],
+    ],
+    'operations' => [
+      'title' => t('Operations'),
+      'help' => t('View or resubmit this attempt.'),
+      'real field' => 'oid',
+      'field' => [
+        'id' => 'workbc_ssot_log_operations',
+        'additional fields' => ['submitted'],
       ],
     ],
     'latest' => [

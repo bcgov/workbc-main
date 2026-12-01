@@ -10,17 +10,13 @@ use Drupal\workbc_ssot\Form\SsotUploadFormBase;
 class TestGenericForm extends SsotUploadFormBase {
   use EngineAccess;
 
-  protected string $id = 'generic';
-  protected string $title = 'Generic';
+  protected static string $id = 'generic';
+  protected static string $title = 'Generic';
   protected string $label = 'Generic {year}';
 
   public function __construct(array $toc = [], array $period = ['granularity' => 'year']) {
     $this->toc = $toc;
     $this->period = $period;
-  }
-
-  protected function getRouteName(): string {
-    return 'workbc_ssot.generic';
   }
 
   protected function syntheticTotal(array $row): ?float {

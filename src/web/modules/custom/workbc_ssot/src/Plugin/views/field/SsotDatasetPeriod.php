@@ -5,6 +5,7 @@ namespace Drupal\workbc_ssot\Plugin\views\field;
 use Drupal\views\Attribute\ViewsField;
 use Drupal\views\Plugin\views\field\Date;
 use Drupal\views\ResultRow;
+use Drupal\workbc_ssot\SsotUploadForms;
 
 /**
  * Displays yearly upload periods without a month.
@@ -12,21 +13,13 @@ use Drupal\views\ResultRow;
 #[ViewsField('workbc_ssot_dataset_period')]
 class SsotDatasetPeriod extends Date {
 
-  private const YEARLY_DATASETS = [
-    'industry_outlook',
-    'labour_force_survey_industry',
-    'labour_force_survey_regional_employment',
-    'labour_force_survey_regional_industry_region',
-    'labour_force_survey_regional_industry_province',
-  ];
-
   /**
    * {@inheritdoc}
    */
   public function render(ResultRow $values) {
-    $datasets = array_filter(array_map('trim', explode(',', (string) $this->getValue($values, 'dataset_name'))), 'strlen');
+    $class = SsotUploadForms::formClass((string) $this->getValue($values, 'dataset_name'));
     $value = $this->getValue($values);
-    if ($value && $datasets && !array_diff($datasets, self::YEARLY_DATASETS)) {
+    if ($value && $class && (new $class())->getPeriodGranularity() === 'year') {
       return $this->dateFormatter->format($value, 'custom', 'Y', $this->options['timezone'] ?: NULL);
     }
     return parent::render($values);

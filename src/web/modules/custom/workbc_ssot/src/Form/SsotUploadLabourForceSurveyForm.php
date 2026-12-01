@@ -3,7 +3,7 @@
 namespace Drupal\workbc_ssot\Form;
 
 /**
- * Upload form for the yearly Labour Force Survey (LFS) data sheet.
+ * Upload form for the yearly Labour Force Survey (LFS) datasheet.
  *
  * The workbook has two tabs that feed four SSoT datasets:
  * - "Industry Profiles" -> labour_force_survey_industry
@@ -25,8 +25,8 @@ class SsotUploadLabourForceSurveyForm extends SsotUploadFormBase {
     ],
   ];
 
-  protected string $id = 'labour_force_survey';
-  protected string $title = 'Labour Force Survey';
+  protected static string $id = 'labour_force_survey';
+  protected static string $title = 'Labour Force Survey';
   protected string $label = '{year} Labour Force Survey';
   protected ?string $author = 'BC Labour Market Information Office';
 
@@ -277,10 +277,4 @@ class SsotUploadLabourForceSurveyForm extends SsotUploadFormBase {
     return $total === null || $percentage === null ? null : $total * $percentage / 100;
   }
 
-  /**
-   * {@inheritdoc}
-   */
-  protected function getRouteName(): string {
-    return 'workbc_ssot.labour_force_survey';
-  }
 }

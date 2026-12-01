@@ -7,7 +7,9 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\user\Access\PermissionAccessCheck;
 use Drupal\user\PermissionHandlerInterface;
 use Drupal\workbc_ssot\Form\SsotUploadFormBase;
+use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
+use Drupal\workbc_ssot\SsotUploadForms;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Yaml\Yaml;
@@ -43,25 +45,40 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
     $links = Yaml::parseFile("$path/workbc_ssot.links.menu.yml");
     $services = Yaml::parseFile("$path/workbc_ssot.services.yml");
     $log = Yaml::parseFile(dirname($path, 4) . '/config/sync/views.view.ssot_log.yml');
+    $this->assertSame(['\\Drupal\\workbc_ssot\\SsotUploadForms::routes'], $routes['route_callbacks']);
+    $this->assertSame(['\\Drupal\\workbc_ssot\\SsotUploadForms::permissions'], $permissions['permission_callbacks']);
+    unset($permissions['permission_callbacks']);
+    $registry = new SsotUploadForms();
+    $upload_routes = $registry->routes();
+    $upload_permissions = $registry->permissions();
+    $upload_links = SsotUploadForms::menuLinks();
     $forms = [];
     foreach (glob("$path/src/Form/SsotUpload*Form.php") as $file) {
       $class = 'Drupal\\workbc_ssot\\Form\\' . basename($file, '.php');
       $form = new $class();
       $this->assertInstanceOf(SsotUploadFormBase::class, $form);
-      $reflection = new \ReflectionClass($form);
-      $id = $reflection->getProperty('id')->getValue($form);
-      $title = $reflection->getProperty('title')->getValue($form);
-      $route_name = $reflection->getMethod('getRouteName')->invoke($form);
-      $permission = 'upload ssot data sheet ' . $id;
+      $id = $class::getUploadId();
+      $title = $class::getUploadTitle();
+      $route_name = 'workbc_ssot.' . $id;
+      $permission = 'upload ssot datasheet ' . $id;
 
-      $this->assertSame("Upload data sheet $title", $permissions[$permission]['title']);
-      $this->assertSame('\\' . $class, $routes[$route_name]['defaults']['_form']);
-      $this->assertSame('\\' . $class . '::access', $routes[$route_name]['requirements']['_custom_access']);
-      $this->assertSame('workbc_ssot.uploads', $links[$route_name]['parent']);
+      $this->assertSame("Upload SSoT datasheet <em>$title</em>.", (string) $upload_permissions[$permission]['title']);
+      $this->assertSame('\\' . $class, $upload_routes[$route_name]->getDefault('_form'));
+      $this->assertSame('/admin/config/workbc/ssot/' . str_replace('_', '-', $id), $upload_routes[$route_name]->getPath());
+      $this->assertSame($title, $upload_routes[$route_name]->getDefault('_title'));
+      $this->assertSame('\\' . $class . '::access', $upload_routes[$route_name]->getRequirement('_custom_access'));
+      $this->assertSame('workbc_ssot.uploads', $upload_links[$route_name]['parent']);
+      $this->assertSame($route_name, $upload_links[$route_name]['route_name']);
+      $this->assertSame($title, (string) $upload_links[$route_name]['title']);
+      $this->assertSame('workbc_ssot', $upload_links[$route_name]['provider']);
+      $this->assertSame('ssot_' . $id . '_form', $form->getFormId());
       $this->assertArrayNotHasKey($permission, $forms);
       $forms[$permission] = $form;
     }
     $this->assertNotEmpty($forms);
+    $this->assertCount(count($forms), $upload_routes);
+    $this->assertCount(count($forms), $upload_links);
+    $this->assertCount(count($forms), $upload_permissions);
 
     $this->assertSame('workbc_ssot.upload_access:access', $routes['workbc_ssot.uploads']['requirements']['_custom_access']);
     $this->assertSame(SsotUploadAccess::class, $services['services']['workbc_ssot.upload_access']['class']);
@@ -73,6 +90,7 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
     $this->assertSame('administer ssot settings', $routes['workbc_ssot.refresh']['requirements']['_permission']);
 
     $checker = new PermissionAccessCheck();
+    $permissions += $upload_permissions;
     foreach ($permissions as &$definition) {
       $definition['provider'] = 'workbc_ssot';
     }
@@ -97,22 +115,49 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
 
   public function testFutureFormUsesItsOwnPermission(): void {
     $form = new TestGenericForm();
-    $this->assertTrue($form->access($this->account(['upload ssot data sheet generic']))->isAllowed());
-    $this->assertFalse($form->access($this->account(['upload ssot data sheet labour_force_survey']))->isAllowed());
+    $this->assertTrue($form->access($this->account(['upload ssot datasheet generic']))->isAllowed());
+    $this->assertFalse($form->access($this->account(['upload ssot datasheet labour_force_survey']))->isAllowed());
+  }
+
+  public function testRegistryTracksChangedFormIdentity(): void {
+    $reflection = new \ReflectionClass(SsotUploadLmmuForm::class);
+    $id = $reflection->getProperty('id');
+    $title = $reflection->getProperty('title');
+    $original_id = $id->getValue();
+    $original_title = $title->getValue();
+
+    try {
+      $id->setValue(NULL, 'new_sheet');
+      $title->setValue(NULL, 'Renamed upload');
+      $registry = new SsotUploadForms();
+      $routes = $registry->routes();
+      $links = SsotUploadForms::menuLinks();
+      $permissions = $registry->permissions();
+      $this->assertSame('/admin/config/workbc/ssot/new-sheet', $routes['workbc_ssot.new_sheet']->getPath());
+      $this->assertSame('Renamed upload', $routes['workbc_ssot.new_sheet']->getDefault('_title'));
+      $this->assertSame('Renamed upload', (string) $links['workbc_ssot.new_sheet']['title']);
+      $this->assertSame('Upload SSoT datasheet <em>Renamed upload</em>.', (string) $permissions['upload ssot datasheet new_sheet']['title']);
+      $this->assertArrayNotHasKey('workbc_ssot.monthly_labour_market_updates', $routes);
+      $this->assertTrue((new SsotUploadLmmuForm())->access($this->account(['upload ssot datasheet new_sheet']))->isAllowed());
+    }
+    finally {
+      $id->setValue(NULL, $original_id);
+      $title->setValue(NULL, $original_title);
+    }
   }
 
   public function testLandingDiscoversNewSheetPermissions(): void {
     $handler = $this->createMock(PermissionHandlerInterface::class);
     $handler->method('getPermissions')->willReturn([
-      'upload ssot data sheet generic' => ['provider' => 'workbc_ssot'],
-      'upload ssot data sheet other' => ['provider' => 'other_module'],
+      'upload ssot datasheet generic' => ['provider' => 'workbc_ssot'],
+      'upload ssot datasheet other' => ['provider' => 'other_module'],
       'other permission' => ['provider' => 'workbc_ssot'],
     ]);
     $access = new SsotUploadAccess($handler);
 
-    $this->assertTrue($access->access($this->account(['upload ssot data sheet generic']))->isAllowed());
+    $this->assertTrue($access->access($this->account(['upload ssot datasheet generic']))->isAllowed());
     $this->assertTrue($access->access($this->account(['administer ssot settings']))->isAllowed());
-    foreach (['upload ssot data sheet other', 'upload ssot data sheet unregistered', 'other permission'] as $permission) {
+    foreach (['upload ssot datasheet other', 'upload ssot datasheet unregistered', 'other permission'] as $permission) {
       $this->assertFalse($access->access($this->account([$permission]))->isAllowed());
     }
   }

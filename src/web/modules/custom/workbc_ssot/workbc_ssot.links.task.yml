@@ -6,7 +6,7 @@ workbc_ssot.log:
 
 workbc_ssot.uploads:
   route_name: workbc_ssot.uploads
-  title: 'Upload Datasets'
+  title: 'Upload Datasheets'
   base_route: view.ssot_log.page_1
   weight: -10
 

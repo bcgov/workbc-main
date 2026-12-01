@@ -9,8 +9,8 @@ namespace Drupal\workbc_ssot\Form;
  */
 class SsotUploadLmmuForm extends SsotUploadFormBase {
 
-  protected string $id = 'monthly_labour_market_updates';
-  protected string $title = 'Labour Market Monthly Update';
+  protected static string $id = 'monthly_labour_market_updates';
+  protected static string $title = 'Labour Market Monthly Update';
   protected string $label = 'Labour Force Survey (monthly, seasonally adjusted)';
   protected ?string $frontend_path = '/research-labour-market/bcs-economy/labour-market-monthly-update';
 
@@ -137,10 +137,4 @@ class SsotUploadLmmuForm extends SsotUploadFormBase {
     ],
   ];
 
-  /**
-   * {@inheritdoc}
-   */
-  protected function getRouteName(): string {
-    return 'workbc_ssot.monthly_labour_market_updates';
-  }
 }

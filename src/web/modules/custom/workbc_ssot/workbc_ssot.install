@@ -32,7 +32,7 @@ function workbc_ssot_schema(){
         'length' => 255,
         'not null' => true,
         'default' => '',
-        'description' => 'Dataset(s) (aka SSOT endpoints) updated by this upload (comma-separated).',
+        'description' => 'Machine ID of the uploaded spreadsheet.',
       ],
       'dataset_period' => [
         'type' => 'int',
@@ -62,11 +62,42 @@ function workbc_ssot_schema(){
         'default' => '',
         'description' => 'Notes about the operation.',
       ],
+      'valid' => [
+        'type' => 'varchar',
+        'length' => 16,
+        'not null' => false,
+        'description' => 'Validation outcome: success, failure, overridden, or NULL for historical entries.',
+      ],
+      'validation_results' => [
+        'type' => 'text',
+        'size' => 'big',
+        'not null' => false,
+        'description' => 'JSON snapshot of validation results.',
+      ],
+      'submitted' => [
+        'type' => 'int',
+        'size' => 'tiny',
+        'not null' => true,
+        'default' => 0,
+        'description' => 'Whether all SSoT dataset writes completed.',
+      ],
+      'override_errors' => [
+        'type' => 'int',
+        'size' => 'tiny',
+        'not null' => false,
+        'description' => 'Whether the user chose to ignore validation errors.',
+      ],
+      'update_repo' => [
+        'type' => 'int',
+        'size' => 'tiny',
+        'not null' => false,
+        'description' => 'Whether the user requested a repository update.',
+      ],
       'latest' => [
         'type' => 'int',
-        'unsgiend' => true,
+        'unsigned' => true,
         'not null' => true,
-        'default' => true,
+        'default' => 0,
         'description' => 'Is this the latest upload for this dataset/period?',
       ],
     ],
@@ -81,4 +112,64 @@ function workbc_ssot_schema(){
     ],
   ];
   return $schema;
+}
+
+/**
+ * Add validation attempt and submission details to the upload log.
+ */
+function workbc_ssot_update_11002() {
+  $connection = Database::getConnection();
+  $schema = $connection->schema();
+  $fields = workbc_ssot_schema()['workbc_ssot_log']['fields'];
+  $add_submitted = !$schema->fieldExists('workbc_ssot_log', 'submitted');
+  foreach (['valid', 'validation_results', 'submitted', 'override_errors', 'update_repo'] as $name) {
+    if (!$schema->fieldExists('workbc_ssot_log', $name)) {
+      $schema->addField('workbc_ssot_log', $name, $fields[$name]);
+    }
+  }
+  if ($add_submitted) {
+    // Previously, log rows were inserted only after the SSoT writes completed.
+    $connection->update('workbc_ssot_log')->fields(['submitted' => 1])->execute();
+  }
+  $schema->changeField('workbc_ssot_log', 'latest', 'latest', $fields['latest']);
+}
+
+/**
+ * Register file usage for existing SSoT upload log entries.
+ */
+function workbc_ssot_update_11003(&$sandbox) {
+  $connection = Database::getConnection();
+  if (!isset($sandbox['total'])) {
+    $sandbox['max_oid'] = (int) $connection->select('workbc_ssot_log', 'l')
+      ->fields('l', ['oid'])->condition('file_id', 0, '<>')
+      ->orderBy('oid', 'DESC')->range(0, 1)->execute()->fetchField();
+    $sandbox['total'] = $connection->select('workbc_ssot_log', 'l')
+      ->condition('file_id', 0, '<>')->condition('oid', $sandbox['max_oid'], '<=')
+      ->countQuery()->execute()->fetchField();
+    $sandbox['processed'] = 0;
+    $sandbox['last_oid'] = 0;
+  }
+
+  $entries = $connection->select('workbc_ssot_log', 'l')
+    ->fields('l', ['oid', 'file_id'])
+    ->condition('file_id', 0, '<>')
+    ->condition('oid', $sandbox['last_oid'], '>')
+    ->condition('oid', $sandbox['max_oid'], '<=')
+    ->orderBy('oid')->range(0, 100)->execute()->fetchAll();
+  $files = \Drupal::entityTypeManager()->getStorage('file')->loadMultiple(array_unique(array_column($entries, 'file_id')));
+  $usage = \Drupal::service('file.usage');
+  foreach ($entries as $entry) {
+    if (!isset($files[$entry->file_id])) {
+      \Drupal::logger('workbc')->warning('Cannot register missing file @fid for SSoT upload log entry @oid.', [
+        '@fid' => $entry->file_id,
+        '@oid' => $entry->oid,
+      ]);
+    }
+    elseif (empty($usage->listUsage($files[$entry->file_id])['workbc_ssot']['upload_log'][$entry->oid])) {
+      $usage->add($files[$entry->file_id], 'workbc_ssot', 'upload_log', $entry->oid);
+    }
+    $sandbox['last_oid'] = $entry->oid;
+    $sandbox['processed']++;
+  }
+  $sandbox['#finished'] = !$entries || !$sandbox['total'] ? 1 : min(1, $sandbox['processed'] / $sandbox['total']);
 }

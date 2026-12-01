@@ -4,8 +4,13 @@ use Drupal\Core\StreamWrapper\StreamWrapperManager;
 use GuzzleHttp\Client;
 use Psr\Http\Message\ResponseInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\Core\Utility\Error;
+use Drupal\workbc_ssot\SsotUploadForms;
+use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 
 define("NULL_VALUE", -999999);
 
@@ -80,6 +85,18 @@ const SSOT_DATASETS = [
   'lmo_report_2024_job_openings_north_coast_nechako' => [],
   'lmo_report_2024_job_openings_northeast' => [],
 ];
+
+/**
+ * Implements hook_menu_links_discovered_alter().
+ */
+function workbc_ssot_menu_links_discovered_alter(array &$links) {
+  foreach (SsotUploadForms::menuLinks() as $name => $definition) {
+    if (isset($links[$name])) {
+      throw new \LogicException("Duplicate SSoT upload menu link $name.");
+    }
+    $links[$name] = $definition;
+  }
+}
 
 /**
  * Implements hook_cron.
@@ -175,6 +192,18 @@ function workbc_ssot_file_download($uri) {
       'Content-disposition' => "attachment; filename=\"$filename\"",
     ];
   }
+}
+
+/**
+ * Implements hook_file_access().
+ */
+function workbc_ssot_file_access(EntityInterface $entity, $operation, AccountInterface $account) {
+  if ($operation === 'download' && !$entity->isNew() && $account->hasPermission(SsotUploadAccess::ADMIN_PERMISSION) &&
+      \Drupal::database()->select('workbc_ssot_log', 'l')
+        ->condition('file_id', $entity->id())->range(0, 1)->countQuery()->execute()->fetchField()) {
+    return AccessResult::allowed()->cachePerPermissions()->setCacheMaxAge(0);
+  }
+  return AccessResult::neutral()->cachePerPermissions()->setCacheMaxAge(0);
 }
 
 /**

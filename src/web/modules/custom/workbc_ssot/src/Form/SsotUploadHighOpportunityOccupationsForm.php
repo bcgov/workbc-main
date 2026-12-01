@@ -3,7 +3,7 @@
 namespace Drupal\workbc_ssot\Form;
 
 /**
- * Upload form for the yearly High Opportunity Occupations (HOO) data sheet.
+ * Upload form for the yearly High Opportunity Occupations (HOO) datasheet.
  *
  * The workbook has one tabs that feeds one SSoT dataset:
  * - "Sheet1" -> high_opportunity_occupations
@@ -12,10 +12,10 @@ namespace Drupal\workbc_ssot\Form;
  */
 class SsotUploadHighOpportunityOccupationsForm extends SsotUploadFormBase {
 
-  protected string $id = 'high_opportunity_occupations';
-  protected string $title = 'High Opportunity Occupations';
-  protected string $label = '{year} High Opportunity Occupations';
+  protected static string $id = 'high_opportunity_occupations';
+  protected static string $title = 'High Opportunity Occupations';
   protected ?string $author = 'BC Labour Market Information Office';
+  protected ?string $frontend_path = '/labour-market/high-opportunity-occupations';
 
   protected bool $repo_default = FALSE;
 
@@ -50,10 +50,4 @@ class SsotUploadHighOpportunityOccupationsForm extends SsotUploadFormBase {
   ];
 
 
-  /**
-   * {@inheritdoc}
-   */
-  protected function getRouteName(): string {
-    return 'workbc_ssot.high_opportunity_occupations';
-  }
 }

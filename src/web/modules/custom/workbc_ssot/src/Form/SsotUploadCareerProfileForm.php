@@ -3,7 +3,7 @@
 namespace Drupal\workbc_ssot\Form;
 
 /**
- * Upload form for the yearly Career Profile data sheet.
+ * Upload form for the yearly Career Profile datasheet.
  *
  * The workbook has two tabs that feed two SSoT datasets:
  * - "Provincial Outlook" -> career_provincial
@@ -13,10 +13,9 @@ namespace Drupal\workbc_ssot\Form;
  */
 class SsotUploadCareerProfileForm extends SsotUploadFormBase {
 
-  protected string $id = 'career_profile';
-  protected string $title = 'Career Profile';
-  protected string $label = '{year} Career Profile';
-  protected ?string $author = '';
+  protected static string $id = 'career_profile';
+  protected static string $title = 'B.C. Labour Market Outlook: Career Profile';
+  protected string $label = 'B.C. Labour Market Outlook';
 
   protected bool $repo_default = FALSE;
 
@@ -84,12 +83,4 @@ class SsotUploadCareerProfileForm extends SsotUploadFormBase {
       ],
     ],
   ];
-
-
-  /**
-   * {@inheritdoc}
-   */
-  protected function getRouteName(): string {
-    return 'workbc_ssot.career_profile';
-  }
 }

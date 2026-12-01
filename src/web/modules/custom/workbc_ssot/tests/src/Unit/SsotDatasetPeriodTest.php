@@ -49,14 +49,9 @@ class SsotDatasetPeriodTest extends UnitTestCase {
   public static function periodProvider(): array {
     return [
       'industry outlook' => ['industry_outlook', '2026-01-01', 'Y', '2026'],
-      'LFS industry' => ['labour_force_survey_industry', '2024-01-01', 'Y', '2024'],
-      'LFS regional employment' => ['labour_force_survey_regional_employment', '2024-01-01', 'Y', '2024'],
-      'LFS regional industry' => ['labour_force_survey_regional_industry_region', '2024-01-01', 'Y', '2024'],
-      'LFS province industry' => ['labour_force_survey_regional_industry_province', '2024-01-01', 'Y', '2024'],
-      'multi-dataset yearly upload' => [
-        'labour_force_survey_industry, labour_force_survey_regional_employment,labour_force_survey_regional_industry_region,labour_force_survey_regional_industry_province',
-        '2024-01-01', 'Y', '2024',
-      ],
+      'labour force survey' => ['labour_force_survey', '2024-01-01', 'Y', '2024'],
+      'career profile' => ['career_profile', '2024-01-01', 'Y', '2024'],
+      'high opportunity occupations' => ['high_opportunity_occupations', '2024-01-01', 'Y', '2024'],
       'monthly January is not yearly' => ['monthly_labour_market_updates', '2026-01-01', 'F Y', 'January 2026'],
       'monthly September' => ['monthly_labour_market_updates', '2025-09-01', 'F Y', 'September 2025'],
       'unknown dataset preserves date format' => ['other', '2026-01-01', 'F Y', 'January 2026'],

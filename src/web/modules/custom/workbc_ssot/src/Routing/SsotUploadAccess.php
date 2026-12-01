@@ -12,7 +12,7 @@ use Drupal\user\PermissionHandlerInterface;
 class SsotUploadAccess {
 
   public const ADMIN_PERMISSION = 'administer ssot settings';
-  public const SHEET_PERMISSION_PREFIX = 'upload ssot data sheet ';
+  public const SHEET_PERMISSION_PREFIX = 'upload ssot datasheet ';
 
   public function __construct(private PermissionHandlerInterface $permissionHandler) {}
 

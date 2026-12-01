@@ -34,12 +34,15 @@ workflow regenerates the SSoT snapshot.
 |------|---------|
 | [`src/Form/SsotUploadFormBase.php`](./src/Form/SsotUploadFormBase.php) | Abstract base: two-step confirm flow, workbook reading, validation, SSoT writes, `sources`, log, queue. |
 | [`src/Form/SsotUploadValidation.php`](./src/Form/SsotUploadValidation.php) | Trait: SSoT HTTP helper, name→key lookups, and the declarative cell validation engine. |
+| [`src/SsotUploadForms.php`](./src/SsotUploadForms.php) | Upload form registry and generated routes, menu links and sheet permissions. |
 | [`src/Form/SsotUploadLmmuForm.php`](./src/Form/SsotUploadLmmuForm.php) | Monthly LMMU spreadsheet → `monthly_labour_market_updates`. |
 | [`src/Form/SsotUploadIndustryProfileForm.php`](./src/Form/SsotUploadIndustryProfileForm.php) | Yearly Industry Profile spreadsheet → `industry_outlook`. |
-| [`src/Form/SsotUploadLabourForceSurveyForm.php`](./src/Form/SsotUploadLabourForceSurveyForm.php) | Yearly LFS data sheet (2 tabs) → 4 `labour_force_survey_*` datasets. |
+| [`src/Form/SsotUploadLabourForceSurveyForm.php`](./src/Form/SsotUploadLabourForceSurveyForm.php) | Yearly LFS datasheet (2 tabs) → 4 `labour_force_survey_*` datasets. |
 | [`src/Plugin/QueueWorker/SsotUploader.php`](./src/Plugin/QueueWorker/SsotUploader.php) | Cron queue worker that pushes the uploaded file to GitHub and dispatches a workflow. |
-| [`src/Plugin/views/filter/SsotDatasetFilter.php`](./src/Plugin/views/filter/SsotDatasetFilter.php) | Views exposed filter for the upload log: dataset drop-down fed by the SSoT `sources` API, matching comma-separated `dataset_name` values. |
-| [`js/validation-toggle.js`](./js/validation-toggle.js) | Hides ✅ "success" messages on the confirmation screen behind a checkbox. |
+| [`src/Plugin/views/filter/SsotDatasetFilter.php`](./src/Plugin/views/filter/SsotDatasetFilter.php) | Views exposed datasheet filter, using the form registry. |
+| [`src/SsotUploadLog.php`](./src/SsotUploadLog.php) | Shared display of saved validation results. |
+| [`src/Controller/SsotLogController.php`](./src/Controller/SsotLogController.php) | Upload-attempt details and resubmission. |
+| [`js/resubmit.js`](./js/resubmit.js) | Starts validation of a prefilled resubmission; without JavaScript, the user submits it manually. |
 | [`workbc_ssot.install`](./workbc_ssot.install) | Defines the `workbc_ssot_log` operations-log table. |
 | [`workbc_ssot.routing.yml`](./workbc_ssot.routing.yml) | Admin routes under `/admin/config/workbc/ssot/*`. |
 
@@ -48,10 +51,14 @@ Routes:
 | Route | Path | Page / Form |
 |-------|------|------|
 | `view.ssot_log.page_1` | `/admin/config/workbc/ssot/log` | Upload log (main SSoT menu page) |
+| `workbc_ssot.log_view` | `/admin/config/workbc/ssot/log/{oid}` | Upload-attempt details |
+| `workbc_ssot.log_resubmit` | `/admin/config/workbc/ssot/log/{oid}/resubmit` | Revalidate a submitted workbook |
 | `workbc_ssot.uploads` | `/admin/config/workbc/ssot/upload` | Links to the upload forms, using Drupal's standard admin menu listing |
 | `workbc_ssot.monthly_labour_market_updates` | `/admin/config/workbc/ssot/monthly-labour-market-updates` | `SsotUploadLmmuForm` |
 | `workbc_ssot.industry_outlook` | `/admin/config/workbc/ssot/industry-outlook` | `SsotUploadIndustryProfileForm` |
 | `workbc_ssot.labour_force_survey` | `/admin/config/workbc/ssot/labour-force-survey` | `SsotUploadLabourForceSurveyForm` |
+| `workbc_ssot.high_opportunity_occupations` | `/admin/config/workbc/ssot/high-opportunity-occupations` | `SsotUploadHighOpportunityOccupationsForm` |
+| `workbc_ssot.career_profile` | `/admin/config/workbc/ssot/career-profile` | `SsotUploadCareerProfileForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary
@@ -61,14 +68,16 @@ route to the upload forms. Its landing page lists the permitted forms and their
 descriptions. Import the view configuration and rebuild caches after changing
 navigation.
 
-Each upload form has an `upload ssot data sheet <id>` permission, labelled with
+Each upload form has an `upload ssot datasheet <id>` permission, labelled with
 its `$title`. Users with `administer ssot settings` can use all forms and access
 the upload log and refresh page; a sheet-specific permission grants only that
 form and the Upload Datasets landing page. The landing page discovers sheet
 permissions from Drupal's registered permissions, so its route does not need
 updating for each new sheet. Users also need Drupal's `access
 administration pages` permission to navigate the administrative menu. Rebuild
-caches after adding or changing permissions or routes.
+caches after adding a form or changing its ID, title or menu details. Changing an
+ID also changes its path, route name and permission ID; existing links and role
+grants must be migrated.
 
 ## End-to-end flow
 
@@ -93,7 +102,7 @@ caches after adding or changing permissions or routes.
                                                    ▼
                                     ┌─────────────────────────────┐
                                     │ Step 2: confirmation screen │
-                                    │  all ✅/❗ results shown     │
+                                    │  collapsible results list   │
                                     │  "Are you sure?"            │
                                     └──────────────┬──────────────┘
                                                    │ submitForm()
@@ -102,10 +111,9 @@ caches after adding or changing permissions or routes.
             │ for each TOC dataset:                                        │
             │   a. replace (DELETE+POST) or upsert (GET→PATCH|POST)        │
             │   b. upsert `sources` row (period, date, file, sheet, range) │
-            │ c. File::setPermanent()                                      │
-            │ d. INSERT one `workbc_ssot_log` row (dataset_name = a,b,c)   │
-            │ e. if "Update SSoT repo": queue `ssot_uploader` item         │
-            │ f. Cache::invalidateTags(['rendered'])                       │
+            │ c. mark the validation attempt submitted and latest          │
+            │ d. if "Update SSoT repo": queue `ssot_uploader` item         │
+            │ e. invalidate log caches                                     │
             └──────────────────────────────┬───────────────────────────────┘
                                            │ cron
                                            ▼
@@ -126,6 +134,10 @@ caches after adding or changing permissions or routes.
 Validation happens **entirely before any write**. PostgREST has no cross-request
 transactions, so if dataset *N* fails mid-way, datasets 1..*N-1* stay written; the
 error message lists which ones succeeded, and a re-upload is idempotent.
+Every validation submission first creates an unsubmitted log entry, including
+input errors and invalid spreadsheets. Uploaded files are retained and registered
+as used by the log, including on failure. Confirmation displays the saved results
+without running the validators again.
 
 ## Upload forms
 
@@ -492,54 +504,65 @@ private file system (`private://ssot/`), and a working cron.
 
 ## Database: `workbc_ssot_log`
 
-One row per upload (not per dataset). Each insert sets `latest = 0` on all other rows
-with the same `dataset_name` + `dataset_period`.
+One row per validation attempt (not per dataset), including attempts that fail
+or are never confirmed. After all SSoT writes succeed, that row becomes submitted
+and latest, and other submitted rows for the same datasheet and period cease to
+be latest. This log update is serialized and transactional; the SSoT writes
+themselves are not transactional.
 
 | Column | Meaning |
 |--------|---------|
 | `oid` | PK |
-| `timestamp` | request time of the upload |
+| `timestamp` | request time of the validation attempt |
 | `uid` | uploader |
-| `dataset_name` | comma-separated SSoT endpoints written by this upload, e.g. `industry_outlook` or `labour_force_survey_industry,labour_force_survey_regional_employment,…` (single-dataset forms keep their historical value) |
-| `dataset_period` | Unix timestamp of the 1st of the period (month or year) |
-| `file_id` | `file_managed.fid` of the spreadsheet (made permanent) |
-| `file_timestamp` | user-supplied spreadsheet timestamp |
+| `dataset_name` | upload form's datasheet ID, even when it produces multiple datasets |
+| `dataset_period` | Unix timestamp of the 1st of the period (month or year), or 0 if unavailable |
+| `file_id` | retained `file_managed.fid`, or 0 if unavailable |
+| `file_timestamp` | user-supplied spreadsheet timestamp, or 0 if unavailable |
 | `notes` | free text |
-| `latest` | 1 if this is the current upload for the period |
+| `valid` | `success` (including warnings), `failure`, `overridden`, or NULL for a historical unknown |
+| `validation_results` | versioned JSON snapshot of rule results and form errors, or NULL for historical rows |
+| `submitted` | 1 after all SSoT dataset and source writes succeed; independent of repository queue processing |
+| `override_errors`, `update_repo` | original checkbox choices; NULL when not recorded historically |
+| `latest` | 1 if this is the latest submitted upload for the period |
 
 `workbc_ssot.views.inc` exposes the table to Views. The **SSoT upload log** view
-uses `SsotDatasetPeriod` for its *Period* column: Industry Outlook and the four LFS
-datasets display only the year, including comma-separated uploads containing only
-those yearly datasets. Monthly LMMU uploads retain the month and year (including
-January). Unknown or mixed-granularity datasets retain the configured date format.
-New yearly endpoints must be added to the handler's `YEARLY_DATASETS` list.
+displays registered datasheet titles (or the ID for unknown historical entries),
+uses the registered form's period granularity, and offers datasheet and validity
+filters. Validity is displayed as ✅, ❌, ❗ (overridden), or ? (unknown).
+Operations provide a detail page with a linked user, datasheet title, visible
+status explanation, and the saved, collapsible validation list, plus
+resubmission for submitted entries. Resubmission revalidates the retained file
+and stops at confirmation; it creates a new attempt and does not write to SSoT
+until confirmed. It restores the original options where available. For historical
+rows, the repository option uses the form's current default and the override
+option defaults to off. After confirmation, the upload form is reopened without
+the resubmission trigger, including if an SSoT write fails.
 
-The view
-(`config/sync/views.view.ssot_log.yml`) has an exposed *Dataset* drop-down backed by
-`SsotDatasetFilter` (`plugin_id: workbc_ssot_dataset`):
-
-- options are the distinct `endpoint` values of the SSoT `sources` API, merged with
-  any names already in the log; cached for an hour under the `workbc_ssot_log` cache
-  tag, which every upload invalidates;
-- matching is per list element — `x` matches `dataset_name` equal to `x`, or starting
-  with `x,`, ending with `,x`, or containing `,x,` (LIKE wildcards escaped); the
-  *is none of* operator negates the same four conditions.
+Run Drupal database updates, import the updated view configuration and rebuild
+caches when deploying. The update marks historical rows as submitted, but cannot
+reconstruct validation results or checkbox choices. It also registers file usage
+for historical log entries so retained files can be resubmitted when Drupal
+automatically marks unused files temporary; missing file records are logged.
+Historical datasheet IDs
+must match the form registry; older comma-separated values must be corrected
+manually.
 
 ## Adding a new upload form
 
 1. Create `src/Form/SsotUpload<Name>Form.php` extending `SsotUploadFormBase`.
-2. Set `$id`, `$title`, `$label`, `$period`, optionally `$author`,
+2. Set static `$id` and `$title`, plus `$label`, `$period`, optionally `$author`,
    `$frontend_path`, `$repo_default`.
 3. Write the `$toc`: one entry per SSoT endpoint. For tables, copy the CSV column list
    from the matching `workbc-ssot/migration/load/<endpoint>.load` file in order and take
    `range`/`sheet` from `migration/load/sources.csv`. Add `fill_down` for any columns the
    migrator runs through `csv_refill.php`.
-4. Implement `getRouteName()`; add the route to `workbc_ssot.routing.yml` with
-   `_custom_access: '\Drupal\workbc_ssot\Form\SsotUpload<Name>Form::access'` and a
-   menu link under `workbc_ssot.uploads` in `workbc_ssot.links.menu.yml`. Define
-   `upload ssot data sheet <id>` in `workbc_ssot.permissions.yml` with the title
-   `Upload data sheet <title>`. The base class grants route
-   access to that permission or `administer ssot settings`. No new tab is needed.
+4. Register the form class, menu description and weight in
+   `SsotUploadForms::FORMS`. Drupal generates the route, menu link and
+   `upload ssot datasheet <id>` permission from the form's static ID and title.
+   The route path is `/admin/config/workbc/ssot/<id>` with underscores replaced
+   by hyphens. The base class grants route access to that permission or
+   `administer ssot settings`. Rebuild caches; no new tab is needed.
 5. Add the workbook and migrator CSVs to `tests/fixtures/` and extend the
    [tests](#tests); the payload must match `load/<endpoint>.csv` cell-by-cell.
 6. In `workbc-ssot`, provide the endpoint's loader and any source-specific recipe.
@@ -555,7 +578,7 @@ The view
 | `SsotUploadAccessTest` | upload permission isolation, administrator access, landing page and route declarations |
 | `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER string rules |
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
-| `SsotDatasetFilterTest` | option building from `sources` rows + logged names, `in`/`not in` WHERE conditions (via a mocked Views query), LIKE escaping |
+| `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |
 | `SsotUploaderTest` | Contents API upload/create, generic dispatch with dataset metadata and workbook identity, and failure propagation without network calls |
 
@@ -638,4 +661,4 @@ access tests; unrelated Drupal/module deprecation notices may still be reported.
 
 - Crosschecks against the previous period are only implemented for `record` datasets.
 - Validation results are one message per cell; for large tables (LFS ≈ 1,700 checks)
-  the confirmation screen is long even with successes hidden.
+  the expanded validation list can be long.

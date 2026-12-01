@@ -1,8 +1,6 @@
-validation-toggle:
+resubmit:
   js:
-    js/validation-toggle.js: {}
+    js/resubmit.js: {}
   dependencies:
-    - core/jquery
-    - core/drupalSettings
-    - core/once
     - core/drupal
+    - core/once
