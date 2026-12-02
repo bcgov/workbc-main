@@ -1,7 +1,7 @@
 
 .paragraph--type--action-cards-icon,
 .paragraph--type--action-cards-icon-1-2,
-.paragraph--type--section-icons-1-3 {
+.paragraph--type--section-icons-1-3:not(.paragraph--key--career-trek-videos) {
   .paragraph--type--action-card-icon .card {
     box-shadow: 0 0 15px 0 rgba(0, 0, 0, 0.15);
 
@@ -100,5 +100,13 @@
   .card-w-icon__footer {
     border-top: 1px solid #E8E9EA;
     background-image: linear-gradient(#FFFFFF,#F2F8FC);
+  }
+}
+
+.paragraph--key--career-trek-videos.cards-grid {
+  margin-bottom: 0px;
+
+  @include media-breakpoint-up(lg) {
+    gap: 0px;
   }
 }
