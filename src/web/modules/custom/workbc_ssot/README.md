@@ -102,6 +102,7 @@ grants must be migrated.
                                     ┌─────────────────────────────┐
                                     │ Step 2: confirmation screen │
                                     │  collapsible results list   │
+                                    │  "Update SSoT repo" option  │
                                     │  "Are you sure?"            │
                                     └──────────────┬──────────────┘
                                                    │ submitForm()
@@ -136,15 +137,16 @@ error message lists which ones succeeded, and a re-upload is idempotent.
 Every validation submission first creates an unsubmitted log entry, including
 input errors and invalid spreadsheets. Uploaded files are retained and registered
 as used by the log, including on failure. Ordinary form errors remain on the
-input form. Rule errors open a separate results step with no confirmation action;
-otherwise confirmation displays the same saved results without rerunning the
-validators. Each dataset groups errors, warnings and successes and reports the
+input form. Rule errors open a separate results step with no confirmation action
+and no repository option; otherwise confirmation displays the same saved results
+without rerunning the validators, together with the *Update SSoT repo* option. Each dataset groups errors, warnings and successes and reports the
 number of checks applied, including silent successes. Older snapshots show the
 number of recorded results instead because their silent checks were not counted.
 
 ## Upload forms
 
-Every form is a thin declaration on top of `SsotUploadFormBase`. Common fields:
+Every form is a thin declaration on top of `SsotUploadFormBase`. Common fields on
+the input form:
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -152,8 +154,13 @@ Every form is a thin declaration on top of `SsotUploadFormBase`. Common fields:
 | `source_file` | `managed_file` | `.xlsx` only, stored in `private://ssot/`. |
 | `timestamp` | datetime | File-system timestamp of the sheet; cannot be in the future. Stored in `sources.date` and `workbc_ssot_log.file_timestamp`. |
 | `notes` | textarea (≤250) | Becomes the GitHub commit message and `workbc_ssot_log.notes`. |
-| `warn_only` | checkbox | *Ignore validation errors* — skips the error gate; all rules still display as warnings on the confirmation screen. |
-| `repo` | checkbox | *Update SSoT repo* — uncheck to skip the GitHub queue job. Default is per form (`$repo_default`). |
+| `warn_only` | checkbox | *Ignore validation errors* — every rule error is reported and counted as a warning on the confirmation screen, so nothing blocks submission. The attempt is logged as `overridden` if any error was ignored. |
+
+The confirmation screen adds one field, shown only when the upload can be confirmed:
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `repo` | checkbox | *Update SSoT repo* — uncheck to skip the GitHub queue job. Checked by default only in production and test (`PROJECT_ENVIRONMENT` is `aws-prod` or `aws-test`); unchecked everywhere else. |
 
 ### Labour Market Monthly Update (LMMU)
 
@@ -211,7 +218,6 @@ class SsotUploadFooForm extends SsotUploadFormBase {
   protected string  $title         = 'Foo Update';           // UI messages
   protected string  $label         = '{year} Foo Survey';    // sources.label (placeholders allowed)
   protected ?string $author        = 'BC LMIO';              // sources.author (optional)
-  protected bool    $repo_default  = TRUE;                   // default of the "Update SSoT repo" box
   protected ?string $frontend_path = '/some/page';           // success message link (optional)
   protected array   $period        = [...];                  // see "Period handling"
   protected array   $toc           = [...];                  // see "TOC entry schema"
@@ -320,7 +326,9 @@ keys using the same normalisation as the SQL functions `normalize_industry_name(
 ## Validation rules (`SsotUploadValidation`)
 
 `validateRules(array $rules, array $row, ?array $crosscheck, ?int $rowNumber, string $sheet)`
-returns `[['result' => 'error'|'warning'|'success', 'message' => …], …]`. A passing
+returns `[['result' => 'error'|'warning'|'success', 'message' => …], …]`. With the
+trailing `$ignore_errors` argument, every error is returned as a warning carrying
+`'overridden' => true`. A passing
 cell produces a **success** entry so the confirmation screen can list what was checked
 (hidden behind the *Show successful validations* toggle).
 
@@ -340,7 +348,8 @@ cell produces a **success** entry so the confirmation screen can list what was c
 | `teer` | a TEER category listed by `ssotTEERValues()` (0–5) |
 
 A blank/non-numeric value for a numeric type is a **warning** ("will be shown as Not
-available"). A blank or unknown lookup value is an **error** (it is the primary key).
+available"). A blank or unknown lookup value is an **error** (it is the primary key)
+unless its type is listed in the field's `warn_only`.
 
 ### Inter-cell rules
 
@@ -355,8 +364,10 @@ available"). A blank or unknown lookup value is an **error** (it is the primary 
 | `'validators' => ['checkField']` | run custom validation callbacks against the complete row |
 | `'warn_only' => ['sum', …]` | downgrade the listed rules from error to warning |
 
-Every rule defaults to `error`. In `validateForm()` only errors block submission (unless
-*Ignore validation errors* is checked).
+Every rule defaults to `error`. In `validateForm()` only errors block submission. When
+*Ignore validation errors* is checked there are none: all errors become warnings. A
+field's `warn_only` list does the same for the rules it names, including a blank or
+unknown lookup value when the lookup type is listed.
 
 ### Custom validators
 
@@ -523,16 +534,17 @@ themselves are not transactional.
 | `file_id` | retained `file_managed.fid`, or 0 if unavailable |
 | `file_timestamp` | user-supplied spreadsheet timestamp, or 0 if unavailable |
 | `notes` | free text |
-| `valid` | `success` (including warnings), `failure`, `overridden`, or NULL for a historical unknown |
-| `validation_results` | versioned JSON snapshot of rule results and form errors, or NULL for historical rows |
+| `valid` | `success` (including warnings), `failure`, `overridden` (errors ignored on request), or NULL for a historical unknown |
+| `validation_results` | versioned JSON snapshot of rule results and form errors, or NULL for historical rows. Ignored errors are stored as warnings flagged `overridden`; snapshots saved before this was introduced keep them as errors |
 | `submitted` | 1 after all SSoT dataset and source writes succeed; independent of repository queue processing |
-| `override_errors`, `update_repo` | original checkbox choices; NULL when not recorded historically |
+| `override_errors` | *Ignore validation errors* choice; NULL when not recorded historically |
+| `update_repo` | *Update SSoT repo* choice, recorded on confirmation; NULL for unsubmitted attempts or when not recorded historically |
 | `latest` | 1 if this is the latest submitted upload for the period |
 
 `workbc_ssot.views.inc` exposes the table to Views. The **SSoT upload log** view
 displays registered datasheet titles (or the ID for unknown historical entries),
 uses the registered form's period granularity, and offers datasheet and validity
-filters. Validity is displayed as ✅, ❌, ❗ (overridden), or ? (unknown).
+filters. Validity is displayed as ✅, ❌, ⚠️ (overridden), or ? (unknown).
 Operations provide a detail page with a linked user, datasheet title, visible
 status explanation, and the saved, collapsible validation list, plus
 resubmission for successful or overridden entries belonging to registered
@@ -540,9 +552,10 @@ datasheets, whether submitted or not. Historical submitted entries with unknown
 validation status can also be resubmitted. Failed attempts cannot be resubmitted.
 Resubmission revalidates the retained file and stops at confirmation, or at
 the results step if validation fails; it creates a new attempt and does not write to SSoT
-until confirmed. It restores the original options where available. For historical
-rows, the repository option uses the form's current default and the override
-option defaults to off. The CSRF-protected operation revalidates on the backend
+until confirmed. It restores the original options where available. The repository
+option is always off outside production and test; there it is on unless the original
+attempt was confirmed with it off. For historical rows, the override option defaults
+to off. The CSRF-protected operation revalidates on the backend
 and temporarily stores the results for the confirmation form; no auto-submit
 JavaScript is required. Because the operation is a GET link, prefetching it may
 start validation. If the file is unavailable, or the period or timestamp is
@@ -563,7 +576,7 @@ manually.
 
 1. Create `src/Form/SsotUpload<Name>Form.php` extending `SsotUploadFormBase`.
 2. Set static `$id` and `$title`, plus `$label`, `$period`, optionally `$author`,
-   `$frontend_path`, `$repo_default`.
+   `$frontend_path`.
 3. Write the `$toc`: one entry per SSoT endpoint. For tables, copy the CSV column list
    from the matching `workbc-ssot/migration/load/<endpoint>.load` file in order and take
    `range`/`sheet` from `migration/load/sources.csv`. Add `fill_down` for any columns the

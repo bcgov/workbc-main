@@ -116,9 +116,6 @@ class SsotLogController extends ControllerBase {
       if ((new $class())->getPeriodGranularity() === 'month') {
         $values['month'] = (int) date('n', $entry->dataset_period);
       }
-      if ($entry->update_repo !== NULL) {
-        $values['repo'] = $entry->update_repo ? 1 : NULL;
-      }
       $form_state->setValues($values);
       \Drupal::formBuilder()->submitForm($class, $form_state);
     }

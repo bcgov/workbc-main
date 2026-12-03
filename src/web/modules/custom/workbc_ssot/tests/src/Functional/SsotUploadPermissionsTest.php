@@ -256,7 +256,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertCount(3, $this->getSession()->getPage()->findAll('css', 'ul.ssot-validation-results-list'));
     $this->assertSession()->responseContains('validation-results.css');
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $ids['overridden']);
-    $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '❗ Validation errors were overridden.');
+    $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '⚠️ Validation errors were overridden.');
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $ids['unknown']);
     $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '? Validation result is unavailable.');
     $this->assertSession()->pageTextContains('Validation results were not recorded');
@@ -293,7 +293,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
       'notes' => 'Backend resubmission',
       'valid' => 'overridden',
       'override_errors' => 1,
-      'update_repo' => 0,
+      'update_repo' => 1,
       'submitted' => 0,
     ])->execute();
     $this->container->get('file.usage')->add($file, 'workbc_ssot', 'upload_log', $id);
@@ -318,6 +318,10 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Are you sure');
     $this->assertSession()->pageTextContains('Validation results');
     $this->assertSession()->responseNotContains('data-ssot-resubmit');
+    // Outside production and test the repository update is always off by default.
+    $this->assertSession()->checkboxNotChecked('Update SSoT repo');
+    $this->assertSession()->pageTextContains('high_opportunity_occupations: 0 errors,');
+    $this->assertSession()->pageTextNotContains('high_opportunity_occupations: 0 errors, 0 warnings');
     $entries = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid')->execute()->fetchAll();
     $this->assertCount(2, $entries);
     $this->assertSame('overridden', $entries[1]->valid);
@@ -326,7 +330,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertEquals($entries[0]->dataset_period, $entries[1]->dataset_period);
     $this->assertEquals($entries[0]->file_id, $entries[1]->file_id);
     $this->assertSame('Backend resubmission', $entries[1]->notes);
-    $this->assertEquals(0, $entries[1]->update_repo);
+    $this->assertNull($entries[1]->update_repo);
     $confirmation_url = $this->getSession()->getCurrentUrl();
     $other = $this->drupalCreateUser(['administer ssot settings']);
     $this->drupalLogout();
@@ -417,6 +421,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSession()->pageTextNotContains('Are you sure');
     $this->assertSession()->buttonNotExists('Submit');
     $this->assertSession()->buttonExists('Cancel');
+    $this->assertSession()->fieldNotExists('Update SSoT repo');
     $this->assertSession()->elementExists('xpath', '//details[summary[contains(., "high_opportunity_occupations:")]]/details[1]/summary[contains(., "Errors")]');
     $failed = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid', 'DESC')->range(0, 1)->execute()->fetchObject();
     $this->assertSame('failure', $failed->valid);
@@ -427,6 +432,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->submitForm([], 'Cancel');
     $this->assertSession()->addressEquals('/admin/config/workbc/ssot/high-opportunity-occupations');
     $this->assertSession()->fieldExists('Year');
+    $this->assertSession()->fieldNotExists('Update SSoT repo');
     $this->getSession()->visit($results_url);
     $this->assertSession()->statusCodeEquals(404);
 

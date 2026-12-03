@@ -29,7 +29,7 @@ class SsotValidationStatus extends FieldPluginBase {
         break;
 
       case 'overridden':
-        $icon = '❗';
+        $icon = '⚠️';
         $label = t('Validation errors were overridden.');
         break;
 

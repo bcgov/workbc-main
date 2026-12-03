@@ -47,6 +47,10 @@ trait EngineAccess {
     return $this->buildContext($year, $month);
   }
 
+  public function repoDefault(?object $entry = null): bool {
+    return $this->updateRepoDefault($entry);
+  }
+
   public function label(array $context): string {
     return $this->periodLabel($context);
   }

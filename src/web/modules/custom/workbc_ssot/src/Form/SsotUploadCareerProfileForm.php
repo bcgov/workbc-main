@@ -17,8 +17,6 @@ class SsotUploadCareerProfileForm extends SsotUploadFormBase {
   protected static string $title = 'B.C. Labour Market Outlook: Career Profile';
   protected string $label = 'B.C. Labour Market Outlook';
 
-  protected bool $repo_default = FALSE;
-
   // The sheet has no reliable period cell: trust the year selected in the form.
   protected array $period = ['granularity' => 'year'];
 

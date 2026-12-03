@@ -119,6 +119,25 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $this->assertSame('2024', $form->label($ctx));
   }
 
+  public function testRepoUpdateDefaultsOnInProductionAndTestOnly(): void {
+    $form = $this->form();
+    $environment = getenv('PROJECT_ENVIRONMENT');
+    try {
+      putenv('PROJECT_ENVIRONMENT=aws-dev');
+      $this->assertFalse($form->repoDefault());
+      $this->assertFalse($form->repoDefault((object) ['update_repo' => '1']));
+      foreach (['aws-prod', 'aws-test'] as $name) {
+        putenv("PROJECT_ENVIRONMENT=$name");
+        $this->assertTrue($form->repoDefault());
+        $this->assertTrue($form->repoDefault((object) ['update_repo' => NULL]));
+        $this->assertFalse($form->repoDefault((object) ['update_repo' => '0']));
+      }
+    }
+    finally {
+      putenv($environment === false ? 'PROJECT_ENVIRONMENT' : "PROJECT_ENVIRONMENT=$environment");
+    }
+  }
+
   /**
    */
   public function testInterpolate(): void {
@@ -285,7 +304,11 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $insert->method('fields')->willReturnSelf();
     $insert->method('execute')->willReturn(1);
     $update = $this->createMock(Update::class);
-    $update->method('fields')->willReturnSelf();
+    $updated = [];
+    $update->method('fields')->willReturnCallback(function ($fields) use (&$updated, $update) {
+      $updated[] = $fields;
+      return $update;
+    });
     $update->method('condition')->willReturnSelf();
     $update->method('execute')->willReturn(1);
     $database = $this->createMock(Connection::class);
@@ -349,7 +372,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $state->set('file_id', 1);
     $state->set('log_id', 1);
     $state->set('timestamp', 1700000000);
-    $state->set('repo', true);
+    $state->setValue('repo', 1);
     if ($resubmit) {
       $state->set('resubmit_key', 'test-key');
     }
@@ -369,6 +392,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $this->assertSame('A3:D5', $source['range']);
     if (!$fail) {
       $this->assertSame('A3:D5', $queued['datasets'][0]['range']);
+      $this->assertSame(['submitted' => 1, 'latest' => 1, 'update_repo' => 1], $updated[0]);
     }
   }
 
@@ -586,6 +610,10 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       if (!$invalid) {
         $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
         $this->assertStringContainsString($skip ? 'No explanation given.' : 'Custom failure', $snapshot['datasets']['example'][0]['message']);
+        if ($global_warning) {
+          $this->assertNotContains('error', array_column($snapshot['datasets']['example'], 'result'));
+          $this->assertTrue($snapshot['datasets']['example'][0]['overridden']);
+        }
       }
     }
     finally {

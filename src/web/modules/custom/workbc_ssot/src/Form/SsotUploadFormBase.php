@@ -84,11 +84,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   protected array $toc = [];
 
   /**
-   * Default state of the "Update SSoT repo" checkbox.
-   */
-  protected bool $repo_default = TRUE;
-
-  /**
    * Optional internal path to the page displaying the data, for the success message.
    */
   protected ?string $frontend_path = null;
@@ -239,6 +234,13 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $this->context = $form_state->get('context');
       $parent_form = parent::buildForm($form, $form_state);
       $parent_form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot') ?? []);
+      $entry = $form_state->get('resubmit_entry');
+      $parent_form['repo'] = [
+        '#type' => 'checkbox',
+        '#title' => $this->t('Update SSoT repo'),
+        '#default_value' => $this->updateRepoDefault($entry),
+        '#description' => $this->t('Uncheck this box if the <code>workbc-ssot</code> repo should NOT be updated with the spreadsheet you are uploading now. For example, if you are testing the upload functionality with a throwaway spreadsheet that should not be saved in the SSoT.'),
+      ];
       return $parent_form;
     }
 
@@ -295,14 +297,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       '#type' => 'checkbox',
       '#title' => $this->t('Ignore validation errors'),
       '#default_value' => FALSE,
-      '#description' => $this->t('Check this box ON to allow submission despite validation rule errors. Errors and warnings are still shown on the confirmation screen.'),
-    ];
-
-    $form['repo'] = [
-      '#type' => 'checkbox',
-      '#title' => $this->t('Update SSoT repo'),
-      '#default_value' => $this->repo_default,
-      '#description' => $this->t('Check this box OFF if the <code>workbc-ssot</code> repo should NOT be updated with the spreadsheet you are uploading now. For example, if you are testing the upload functionality with a throwaway spreadsheet that should not be saved in the SSoT.'),
+      '#description' => $this->t('Check this box to allow submission despite validation rule errors. Errors are shown as warnings on the confirmation screen.'),
     ];
 
     $form['submit_upload'] = [
@@ -338,11 +333,19 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
       $form['notes']['#default_value'] = $entry->notes;
       $form['warn_only']['#default_value'] = (bool) $entry->override_errors;
-      $form['repo']['#default_value'] = $entry->update_repo === NULL ? $this->repo_default : (bool) $entry->update_repo;
       $form['#cache']['max-age'] = 0;
     }
 
     return $form;
+  }
+
+  /**
+   * Default state of the "Update SSoT repo" checkbox: on in production and
+   * test only, unless the resubmitted log entry was confirmed without a
+   * repository update.
+   */
+  protected function updateRepoDefault(?object $entry): bool {
+    return in_array(getenv('PROJECT_ENVIRONMENT'), ['aws-prod', 'aws-test'], TRUE) && ($entry->update_repo ?? TRUE);
   }
 
   /**
@@ -509,28 +512,26 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $rules = $this->fieldRules($entry);
         $results = [];
         $total_applied = 0;
-        $warn_only = (bool) $form_state->getValue('warn_only');
+        $ignore_errors = (bool) $form_state->getValue('warn_only');
         if ($entry['shape'] === 'table') {
           foreach ($datasets[$endpoint]['rows'] as $i => $row) {
             $applied = 0;
-            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label, false, $applied));
+            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label, false, $applied, $ignore_errors));
             $total_applied += $applied;
           }
         }
         else {
-          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied);
+          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied, $ignore_errors);
         }
         $snapshot = $form_state->get('validation_snapshot');
         $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
           'result' => $result['result'], 'message' => (string) $result['message'],
-        ], $results);
+        ] + array_intersect_key($result, ['overridden' => true]), $results);
         $snapshot['validation_counts'][$endpoint] = $total_applied;
         $form_state->set('validation_snapshot', $snapshot);
-        if (!$warn_only) {
-          $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
-            return $result['result'] === 'error';
-          }), 'message'));
-        }
+        $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
+          return $result['result'] === 'error';
+        }), 'message'));
       }
       catch (\LogicException | \UnexpectedValueException $e) {
         \Drupal::logger('workbc')->error('Error validating @endpoint from @name: @error', [
@@ -555,7 +556,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     $form_state->set('file_id', $file->id());
     $form_state->set('notes', $form_state->getValue('notes'));
     $form_state->set('timestamp', $form_state->getValue('timestamp')->getTimestamp());
-    $form_state->set('repo', $form_state->getValue('repo'));
   }
 
   /**
@@ -568,14 +568,12 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $snapshot['errors'][] = (string) $this->t('Please re-upload the sheet once the errors have been corrected.');
     }
     $has_errors = FALSE;
+    $overridden = FALSE;
     foreach ($snapshot['datasets'] as $results) {
-      if (in_array('error', array_column($results, 'result'), TRUE)) {
-        $has_errors = TRUE;
-        break;
-      }
+      $has_errors = $has_errors || in_array('error', array_column($results, 'result'), TRUE);
+      $overridden = $overridden || array_column($results, 'overridden');
     }
-    $overridden = $has_errors && !$snapshot['errors'] && (bool) $form_state->getValue('warn_only');
-    $valid = $snapshot['errors'] || ($has_errors && !$overridden) ? 'failure' : ($overridden ? 'overridden' : 'success');
+    $valid = $snapshot['errors'] || $has_errors ? 'failure' : ($overridden ? 'overridden' : 'success');
 
     $fids = $form_state->getValue('source_file');
     $file = is_array($fids) && $fids ? File::load(reset($fids)) : NULL;
@@ -601,7 +599,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       'validation_results' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
       'submitted' => 0,
       'override_errors' => (int) (bool) $form_state->getValue('warn_only'),
-      'update_repo' => (int) (bool) $form_state->getValue('repo'),
       'latest' => 0,
     ])->execute();
     if ($file) {
@@ -636,6 +633,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     $ssot_date = date('Y/m/d H:i', $form_state->get('timestamp'));
     $ssot_period = $context['ssot_period'];
     $file = File::load($form_state->get('file_id'));
+    $update_repo = (bool) $form_state->getValue('repo');
     $written = [];
 
     try {
@@ -705,7 +703,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $transaction = $connection->startTransaction();
         try {
           $updated = $connection->update('workbc_ssot_log')
-            ->fields(['submitted' => 1, 'latest' => 1])
+            ->fields(['submitted' => 1, 'latest' => 1, 'update_repo' => (int) $update_repo])
             ->condition('oid', $log_id)
             ->condition('dataset_name', static::$id)
             ->condition('submitted', 0)
@@ -732,7 +730,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
 
       // Enqueue a job to update the SSoT repo.
-      if ($form_state->get('repo')) {
+      if ($update_repo) {
         \Drupal::queue('ssot_uploader')->createItem([
           'file_id' => $form_state->get('file_id'),
           'month' => $month,

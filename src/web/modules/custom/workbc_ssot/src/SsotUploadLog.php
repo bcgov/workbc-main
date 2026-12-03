@@ -65,6 +65,7 @@ class SsotUploadLog {
           $dataset[$status] = [
             '#type' => 'details',
             '#title' => new TranslatableMarkup($label),
+            '#attributes' => ['class' => ['ssot-validation-results-' . $status]],
             '#open' => $status !== 'success',
             'results' => [
               '#theme' => 'item_list',

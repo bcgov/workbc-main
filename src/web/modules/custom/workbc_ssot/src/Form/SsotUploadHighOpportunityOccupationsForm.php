@@ -17,8 +17,6 @@ class SsotUploadHighOpportunityOccupationsForm extends SsotUploadFormBase {
   protected ?string $author = 'BC Labour Market Information Office';
   protected ?string $frontend_path = '/labour-market/high-opportunity-occupations';
 
-  protected bool $repo_default = FALSE;
-
   // The sheet has no reliable period cell: trust the year selected in the form.
   protected array $period = ['granularity' => 'year'];
 

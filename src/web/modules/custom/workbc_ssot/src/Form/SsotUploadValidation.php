@@ -252,11 +252,13 @@ trait SsotUploadValidation {
    *   Run custom validators without the core rules.
    * @param int|null $applied
    *   Receives the number of checks applied, including silent successes.
+   * @param bool $ignore_errors
+   *   Report every error as a warning, flagged with 'overridden' => TRUE.
    *
    * @return array
    *   List of ['result' => 'error'|'warning'|'success', 'message' => ...].
    */
-  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false, ?int &$applied = null)
+  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false, ?int &$applied = null, bool $ignore_errors = false)
   {
     $custom_validators = [];
     foreach ($rules as $key => $rule) {
@@ -299,13 +301,17 @@ trait SsotUploadValidation {
 
     $icons = [
       'error' => '❌',
-      'warning' => '❗',
+      'warning' => '⚠️',
+      'overridden' => '⚠️',
       'success' => '✅',
     ];
     $actions = [
       'error' => 'correct',
       'warning' => 'review',
+      'overridden' => 'review',
     ];
+    // Errors that are ignored are tracked separately until they are returned.
+    $error = $ignore_errors ? 'overridden' : 'error';
     $cellOf = function ($key) use ($rules, $row, $sheet) {
       return ($sheet !== '' ? "$sheet!" : '') . ($rules[$key]['cell'] ?? '') . ($row ?? '');
     };
@@ -346,7 +352,7 @@ trait SsotUploadValidation {
           throw new \UnexpectedValueException("Invalid result from validator {$validator['name']} for field $key$where.");
         }
         $result = $check['success'] ? 'success' :
-          (in_array('validators', $warn_only, true) || in_array($validator['name'], $warn_only, true) ? 'warning' : 'error');
+          (in_array('validators', $warn_only, true) || in_array($validator['name'], $warn_only, true) ? 'warning' : $error);
         $explanation = $check['explanation'] ?? '';
         if ($result !== 'success' || trim($explanation) !== '') {
           $arguments = [
@@ -380,7 +386,7 @@ trait SsotUploadValidation {
       // Perform validations based on type.
       if (array_key_exists('type', $validation)) {
         $type = $validation['type'];
-        $result = in_array($type, $warn_only) ? 'warning' : 'error';
+        $result = in_array($type, $warn_only) ? 'warning' : $error;
         $success = true;
 
         // NOC codes are text identifiers: they skip the numeric checks and only
@@ -405,12 +411,12 @@ trait SsotUploadValidation {
 
         if ($is_lookup) {
           if (is_null($value) || trim((string) $value) === '') {
-            array_push($results, ['result' => 'error', 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [
-              '@icon' => $icons['error'],
+            array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [
+              '@icon' => $icons[$result],
               '@cell' => $cell,
               '@key' => $key,
               '@explanation' => $this->t($this->descriptions[$type]),
-              '@suggestion' => $this->t('Please correct the value.'),
+              '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
             ])]);
             continue;
           }
@@ -441,12 +447,12 @@ trait SsotUploadValidation {
         $is_lookup = in_array($type, ['skill', 'interest', 'teer']);
         if ($is_lookup) {
           if (is_null($value) || trim((string) $value) === '') {
-            array_push($results, ['result' => 'error', 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [
-              '@icon' => $icons['error'],
+            array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [
+              '@icon' => $icons[$result],
               '@cell' => $cell,
               '@key' => $key,
               '@explanation' => $this->t($this->descriptions[$type]),
-              '@suggestion' => $this->t('Please correct the value.'),
+              '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
             ])]);
             continue;
           }
@@ -530,7 +536,7 @@ trait SsotUploadValidation {
 
       // Perform inter-cell same sign validation.
       if (array_key_exists('same_sign', $validation)) {
-        $result = in_array('same_sign', $warn_only) ? 'warning' : 'error';
+        $result = in_array('same_sign', $warn_only) ? 'warning' : $error;
         $related_value = $dataset[$validation['same_sign']] ?? null;
         if (!(
           (is_null($related_value) && is_null($value)) ||
@@ -565,7 +571,7 @@ trait SsotUploadValidation {
 
       // Perform inter-cell equality validation.
       if (array_key_exists('equal', $validation)) {
-        $result = in_array('equal', $warn_only) ? 'warning' : 'error';
+        $result = in_array('equal', $warn_only) ? 'warning' : $error;
         $related_value = $dataset[$validation['equal']] ?? null;
         if (!(
           (is_null($related_value) && is_null($value)) ||
@@ -600,7 +606,7 @@ trait SsotUploadValidation {
 
       // Perform inter-cell sum validation.
       if (array_key_exists('sum', $validation)) {
-        $result = in_array('sum', $warn_only) ? 'warning' : 'error';
+        $result = in_array('sum', $warn_only) ? 'warning' : $error;
         foreach ($validation['sum'] as $sum_keys) {
           $sum = array_sum(array_map(function($sum_key) use ($dataset) {
             return $dataset[$sum_key] ?? 0;
@@ -635,7 +641,7 @@ trait SsotUploadValidation {
 
       // Perform inter-sheet previous month validation.
       if (!empty($dataset_crosscheck) && array_key_exists('crosscheck_value', $validation)) {
-        $result = in_array('crosscheck_value', $warn_only) ? 'warning' : 'error';
+        $result = in_array('crosscheck_value', $warn_only) ? 'warning' : $error;
         $previous_value = $dataset_crosscheck[$validation['crosscheck_value']] ?? null;
         if (!(
           (is_null($previous_value) && is_null($value)) ||
@@ -668,7 +674,7 @@ trait SsotUploadValidation {
         }
       }
       if (!empty($dataset_crosscheck) && array_key_exists('crosscheck_change_abs', $validation)) {
-        $result = in_array('crosscheck_change_abs', $warn_only) ? 'warning' : 'error';
+        $result = in_array('crosscheck_change_abs', $warn_only) ? 'warning' : $error;
         $previous_value = $dataset_crosscheck[$validation['crosscheck_change_abs']] ?? null;
         $current_value = $dataset[$validation['crosscheck_change_abs']] ?? null;
         $diff = is_numeric($current_value) && $current_value > 0 ? $current_value - $previous_value : NAN;
@@ -698,7 +704,7 @@ trait SsotUploadValidation {
         }
       }
       if (!empty($dataset_crosscheck) && array_key_exists('crosscheck_change_pct', $validation)) {
-        $result = in_array('crosscheck_change_pct', $warn_only) ? 'warning' : 'error';
+        $result = in_array('crosscheck_change_pct', $warn_only) ? 'warning' : $error;
         $previous_value = $dataset_crosscheck[$validation['crosscheck_change_pct']] ?? null;
         $current_value = $dataset[$validation['crosscheck_change_pct']] ?? null;
         $diff = is_numeric($current_value) && $current_value > 0 ? round(($current_value - $previous_value) * 100 / $current_value, 1) : NAN;
@@ -730,6 +736,7 @@ trait SsotUploadValidation {
     }
 
     $applied = count($results) + $silent_successes;
-    return $results;
+    return array_map(static fn($result) => $result['result'] === 'overridden'
+      ? ['result' => 'warning', 'overridden' => true] + $result : $result, $results);
   }
 }

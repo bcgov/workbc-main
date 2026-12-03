@@ -232,6 +232,25 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     $this->assertSame(['error'], $this->kinds(['type' => 'pct', 'warn_only' => ['sum']], -5));
   }
 
+  public function testIgnoredErrorsAreReportedAsFlaggedWarnings(): void {
+    $rules = [
+      'pct' => ['cell' => 'B', 'type' => 'pct'],
+      'abs' => ['cell' => 'C', 'type' => 'abs', 'warn_only' => ['abs']],
+      'region' => ['cell' => 'A', 'type' => 'region'],
+    ];
+    $row = ['pct' => -5, 'abs' => -1, 'region' => null];
+    $this->assertSame(['error', 'warning', 'error'], array_column($this->form->validateRules($rules, $row, null, 7), 'result'));
+
+    $results = $this->form->validateRules($rules, $row, null, 7, ignore_errors: true);
+    $this->assertSame(['warning', 'warning', 'warning'], array_column($results, 'result'));
+    // Only ignored errors are flagged, not rules that are warnings by declaration.
+    $this->assertSame([true, false, true], array_map(static fn($result) => $result['overridden'] ?? false, $results));
+    foreach ($results as $result) {
+      $this->assertStringContainsString('⚠️', static::text($result));
+      $this->assertStringContainsString('Please review the value.', static::text($result));
+    }
+  }
+
   public function testCustomValidatorsReceiveTheFullRowAndReportIndependently(): void {
     $seen = [];
     $rules = [
@@ -565,10 +584,13 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     $this->assertSame('error', $bad[0]['result']);
     $this->assertStringContainsString('Regional Profiles!A7 (region = Caribou)', static::text($bad[0]));
 
-    // A blank key column is always an error, even with warn_only.
-    $blank = $this->form->validateRules(['region' => ['cell' => 'A', 'type' => 'region', 'warn_only' => ['region']]], ['region' => null], null, 7);
+    // A blank key column is an error unless downgraded with warn_only.
+    $blank = $this->form->validateRules(['region' => ['cell' => 'A', 'type' => 'region']], ['region' => null], null, 7);
     $this->assertSame('error', $blank[0]['result']);
     $this->assertStringContainsString('is blank', static::text($blank[0]));
+    $blank = $this->form->validateRules(['region' => ['cell' => 'A', 'type' => 'region', 'warn_only' => ['region']]], ['region' => null], null, 7);
+    $this->assertSame('warning', $blank[0]['result']);
+    $this->assertSame(['warning'], $this->kinds(['type' => 'skill', 'warn_only' => ['skill']], ''));
 
     $exc = $this->form->validateRules(['industry' => ['cell' => 'A', 'type' => 'industry', 'exceptions' => ['Total, All Industries']]], ['industry' => 'Total, All Industries'], null, 5);
     $this->assertSame('success', $exc[0]['result']);
