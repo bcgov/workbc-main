@@ -194,7 +194,7 @@ function workbc_ssot_views_data() {
       'real field' => 'oid',
       'field' => [
         'id' => 'workbc_ssot_log_operations',
-        'additional fields' => ['submitted'],
+        'additional fields' => ['dataset_name', 'valid', 'submitted'],
       ],
     ],
     'latest' => [

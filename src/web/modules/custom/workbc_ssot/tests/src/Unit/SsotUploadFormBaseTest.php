@@ -10,7 +10,6 @@ use Drupal\Core\Database\Transaction\TransactionManagerInterface;
 use Drupal\Core\Database\Query\Insert;
 use Drupal\Core\Database\Query\Update;
 use Drupal\Core\Lock\LockBackendInterface;
-use Drupal\Core\Render\RendererInterface;
 use Drupal\file\FileUsage\FileUsageInterface;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -24,6 +23,8 @@ use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\Core\Queue\QueueInterface;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\TempStore\PrivateTempStore;
+use Drupal\Core\TempStore\PrivateTempStoreFactory;
 use Drupal\file\Entity\File;
 use Drupal\file\FileInterface;
 use Drupal\workbc_ssot\Form\SsotUploadFormBase;
@@ -315,7 +316,11 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $messenger = $this->createMock(MessengerInterface::class);
     $messenger->expects($fail ? $this->once() : $this->never())->method('addError');
     $requests = new RequestStack();
-    $requests->push(new Request($resubmit ? ['ssot_resubmit' => '42'] : []));
+    $requests->push(new Request());
+    $tempstore = $this->createMock(PrivateTempStore::class);
+    $tempstore->expects($resubmit ? $this->once() : $this->never())->method('delete')->with('test-key')->willReturn(TRUE);
+    $tempstore_factory = $this->createMock(PrivateTempStoreFactory::class);
+    $tempstore_factory->method('get')->with('workbc_ssot_resubmit')->willReturn($tempstore);
     $container = \Drupal::getContainer();
     foreach ([
       'entity_type.manager' => $manager,
@@ -329,6 +334,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       'logger.factory' => $logger_factory,
       'messenger' => $messenger,
       'request_stack' => $requests,
+      'tempstore.private' => $tempstore_factory,
       'cache_tags.invalidator' => $this->createMock(CacheTagsInvalidatorInterface::class),
     ] as $id => $service) {
       $container->set($id, $service);
@@ -344,12 +350,15 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $state->set('log_id', 1);
     $state->set('timestamp', 1700000000);
     $state->set('repo', true);
+    if ($resubmit) {
+      $state->set('resubmit_key', 'test-key');
+    }
     $form_array = [];
     $form->submitForm($form_array, $state);
 
     if ($resubmit) {
       $this->assertSame('workbc_ssot.generic', $state->getRedirect()->getRouteName());
-      $this->assertArrayNotHasKey('ssot_resubmit', $state->getRedirect()->getOption('query') ?? []);
+      $this->assertArrayNotHasKey('resubmit_state', $state->getRedirect()->getOption('query') ?? []);
     }
     else {
       $this->assertNull($state->getRedirect());
@@ -540,7 +549,6 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
         'messenger' => $messenger,
         'database' => $database,
         'file.usage' => $this->createMock(FileUsageInterface::class),
-        'renderer' => $this->createMock(RendererInterface::class),
         'current_user' => $account,
         'datetime.time' => $time,
         'cache_tags.invalidator' => $this->createMock(CacheTagsInvalidatorInterface::class),
@@ -564,8 +572,17 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       $state->setValue('warn_only', $global_warning);
       $form_array = [];
       $form->validateForm($form_array, $state);
-      $this->assertSame($blocked, isset($state->getErrors()['source_file']));
+      $this->assertSame($invalid, isset($state->getErrors()['source_file']));
+      $this->assertSame($blocked && !$invalid, (bool) $state->get('rule_errors'));
       $this->assertSame($blocked ? 'failure' : ($global_warning ? 'overridden' : 'success'), $saved['valid']);
+      if ($blocked && !$invalid) {
+        $form->submitForm($form_array, $state);
+        $this->assertTrue($state->get('confirmation'));
+        $this->assertNull($state->get('datasets'));
+        $state->setRebuild(FALSE);
+        $form->submitForm($form_array, $state);
+        $this->assertSame('workbc_ssot.generic', $state->getRedirect()->getRouteName());
+      }
       if (!$invalid) {
         $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
         $this->assertStringContainsString($skip ? 'No explanation given.' : 'Custom failure', $snapshot['datasets']['example'][0]['message']);

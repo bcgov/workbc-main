@@ -42,7 +42,6 @@ workflow regenerates the SSoT snapshot.
 | [`src/Plugin/views/filter/SsotDatasetFilter.php`](./src/Plugin/views/filter/SsotDatasetFilter.php) | Views exposed datasheet filter, using the form registry. |
 | [`src/SsotUploadLog.php`](./src/SsotUploadLog.php) | Shared display of saved validation results. |
 | [`src/Controller/SsotLogController.php`](./src/Controller/SsotLogController.php) | Upload-attempt details and resubmission. |
-| [`js/resubmit.js`](./js/resubmit.js) | Starts validation of a prefilled resubmission; without JavaScript, the user submits it manually. |
 | [`workbc_ssot.install`](./workbc_ssot.install) | Defines the `workbc_ssot_log` operations-log table. |
 | [`workbc_ssot.routing.yml`](./workbc_ssot.routing.yml) | Admin routes under `/admin/config/workbc/ssot/*`. |
 
@@ -52,7 +51,7 @@ Routes:
 |-------|------|------|
 | `view.ssot_log.page_1` | `/admin/config/workbc/ssot/log` | Upload log (main SSoT menu page) |
 | `workbc_ssot.log_view` | `/admin/config/workbc/ssot/log/{oid}` | Upload-attempt details |
-| `workbc_ssot.log_resubmit` | `/admin/config/workbc/ssot/log/{oid}/resubmit` | Revalidate a submitted workbook |
+| `workbc_ssot.log_resubmit` | `/admin/config/workbc/ssot/log/{oid}/resubmit` | Revalidate a logged upload attempt |
 | `workbc_ssot.uploads` | `/admin/config/workbc/ssot/upload` | Links to the upload forms, using Drupal's standard admin menu listing |
 | `workbc_ssot.monthly_labour_market_updates` | `/admin/config/workbc/ssot/monthly-labour-market-updates` | `SsotUploadLmmuForm` |
 | `workbc_ssot.industry_outlook` | `/admin/config/workbc/ssot/industry-outlook` | `SsotUploadIndustryProfileForm` |
@@ -98,7 +97,7 @@ grants must be migrated.
                                     │   fetch crosscheck (opt.)   │
                                     │   validateRules() per row   │
                                     └──────────────┬──────────────┘
-                                   errors ◄────────┤ no errors (or warn_only)
+                         rule errors → results     │ no errors (or warn_only)
                                                    ▼
                                     ┌─────────────────────────────┐
                                     │ Step 2: confirmation screen │
@@ -136,8 +135,12 @@ transactions, so if dataset *N* fails mid-way, datasets 1..*N-1* stay written; t
 error message lists which ones succeeded, and a re-upload is idempotent.
 Every validation submission first creates an unsubmitted log entry, including
 input errors and invalid spreadsheets. Uploaded files are retained and registered
-as used by the log, including on failure. Confirmation displays the saved results
-without running the validators again.
+as used by the log, including on failure. Ordinary form errors remain on the
+input form. Rule errors open a separate results step with no confirmation action;
+otherwise confirmation displays the same saved results without rerunning the
+validators. Each dataset groups errors, warnings and successes and reports the
+number of checks applied, including silent successes. Older snapshots show the
+number of recorded results instead because their silent checks were not counted.
 
 ## Upload forms
 
@@ -532,12 +535,20 @@ uses the registered form's period granularity, and offers datasheet and validity
 filters. Validity is displayed as ✅, ❌, ❗ (overridden), or ? (unknown).
 Operations provide a detail page with a linked user, datasheet title, visible
 status explanation, and the saved, collapsible validation list, plus
-resubmission for submitted entries. Resubmission revalidates the retained file
-and stops at confirmation; it creates a new attempt and does not write to SSoT
+resubmission for successful or overridden entries belonging to registered
+datasheets, whether submitted or not. Historical submitted entries with unknown
+validation status can also be resubmitted. Failed attempts cannot be resubmitted.
+Resubmission revalidates the retained file and stops at confirmation, or at
+the results step if validation fails; it creates a new attempt and does not write to SSoT
 until confirmed. It restores the original options where available. For historical
 rows, the repository option uses the form's current default and the override
-option defaults to off. After confirmation, the upload form is reopened without
-the resubmission trigger, including if an SSoT write fails.
+option defaults to off. The CSRF-protected operation revalidates on the backend
+and temporarily stores the results for the confirmation form; no auto-submit
+JavaScript is required. Because the operation is a GET link, prefetching it may
+start validation. If the file is unavailable, or the period or timestamp is
+unavailable or invalid, the prefilled form remains open for manual correction.
+After confirmation, the upload form is reopened without the resubmission state,
+including if an SSoT write fails.
 
 Run Drupal database updates, import the updated view configuration and rebuild
 caches when deploying. The update marks historical rows as submitted, but cannot

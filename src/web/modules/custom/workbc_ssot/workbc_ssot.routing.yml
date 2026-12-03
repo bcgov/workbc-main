@@ -12,10 +12,12 @@ workbc_ssot.log_view:
 
 workbc_ssot.log_resubmit:
   path: '/admin/config/workbc/ssot/log/{oid}/resubmit'
+  methods: [GET]
   defaults:
     _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::resubmit'
   requirements:
     _permission: 'administer ssot settings'
+    _csrf_token: 'TRUE'
     oid: '\d+'
 
 workbc_ssot.uploads:

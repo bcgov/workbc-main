@@ -203,8 +203,37 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state) {
+    $request = \Drupal::request();
+    if (($request->query->has('resubmit_state') || $form_state->get('resubmit_key')) &&
+        !\Drupal::currentUser()->hasPermission(SsotUploadAccess::ADMIN_PERMISSION)) {
+      throw new NotFoundHttpException();
+    }
+    if ($request->query->has('resubmit_state') && !$form_state->get('resubmit_key')) {
+      $key = $request->query->get('resubmit_state');
+      if (!is_string($key)) {
+        throw new NotFoundHttpException();
+      }
+      $saved = \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->get($key);
+      if (!$saved || $saved['datasheet'] !== static::$id) {
+        throw new NotFoundHttpException();
+      }
+      $form_state->setStorage($saved['storage']);
+      $form_state->set('resubmit_key', $key);
+    }
+    if ($form_state->get('resubmit_key')) {
+      $form['#cache']['max-age'] = 0;
+    }
+
     // Confirmation step.
     if ($form_state->get('confirmation')) {
+      if ($form_state->get('rule_errors')) {
+        $form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot'));
+        $form['cancel'] = [
+          '#type' => 'submit',
+          '#value' => $this->t('Cancel'),
+        ];
+        return $form;
+      }
       $this->datasets = $form_state->get('datasets');
       $this->crosschecks = $form_state->get('crosschecks');
       $this->context = $form_state->get('context');
@@ -266,7 +295,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       '#type' => 'checkbox',
       '#title' => $this->t('Ignore validation errors'),
       '#default_value' => FALSE,
-      '#description' => $this->t('Check this box ON if you want to bypass all the validation rules, allowing potentially invalid sheets to be uploaded. In this case, validation rules will only appear as warnings on the confirmation screen.'),
+      '#description' => $this->t('Check this box ON to allow submission despite validation rule errors. Errors and warnings are still shown on the confirmation screen.'),
     ];
 
     $form['repo'] = [
@@ -280,39 +309,36 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       '#type' => 'submit',
       '#value' => $this->t('Submit')
     ];
-    $form['validation_results'] = ['#type' => 'container'];
-
-    $request = \Drupal::request();
-    if ($request->query->has('ssot_resubmit')) {
-      if (!\Drupal::currentUser()->hasPermission(SsotUploadAccess::ADMIN_PERMISSION)) {
-        throw new NotFoundHttpException();
+    if ($entry = $form_state->get('resubmit_entry')) {
+      $file = $entry->file_id ? File::load($entry->file_id) : NULL;
+      $file_available = $file && $file->access('download') && is_file($file->getFileUri());
+      if ($file_available) {
+        $form['source_file']['#default_value'] = [$file->id()];
       }
-      $oid = $request->query->get('ssot_resubmit');
-      if (!is_scalar($oid) || !ctype_digit((string) $oid)) {
-        throw new NotFoundHttpException();
+      else {
+        $form['source_file']['#description'] = $this->t('The original spreadsheet is unavailable. Please upload a spreadsheet to continue.');
       }
-      $entry = \Drupal::database()->select('workbc_ssot_log', 'l')->fields('l')
-        ->condition('oid', $oid)->condition('dataset_name', static::$id)
-        ->condition('submitted', 1)->execute()->fetchObject();
-      $file = $entry && $entry->file_id ? File::load($entry->file_id) : NULL;
-      if (!$entry || !$file || !$file->access('download') || !is_file($file->getFileUri())) {
-        throw new NotFoundHttpException();
+      if ($entry->dataset_period) {
+        $form['year']['#default_value'] = (int) date('Y', $entry->dataset_period);
+        $form['year']['#min'] = min($form['year']['#min'], $form['year']['#default_value']);
+        if (isset($form['month'])) {
+          $form['month']['#default_value'] = (int) date('n', $entry->dataset_period);
+        }
       }
-      $form['year']['#default_value'] = (int) date('Y', $entry->dataset_period);
-      $form['year']['#min'] = min($form['year']['#min'], $form['year']['#default_value']);
-      if (isset($form['month'])) {
-        $form['month']['#default_value'] = (int) date('n', $entry->dataset_period);
+      if ($entry->file_timestamp) {
+        $form['timestamp']['#default_value'] = DrupalDateTime::createFromTimestamp($entry->file_timestamp);
       }
-      $form['source_file']['#default_value'] = [$file->id()];
-      $form['timestamp']['#default_value'] = DrupalDateTime::createFromTimestamp($entry->file_timestamp);
+      $period_and_timestamp_ready = $entry->dataset_period && $entry->file_timestamp &&
+        $form['year']['#default_value'] <= $form['year']['#max'] && $entry->file_timestamp <= time();
+      if (!$period_and_timestamp_ready) {
+        $form['resubmit_missing_values'] = [
+          '#type' => 'container',
+          '#plain_text' => $this->t('The original period or spreadsheet timestamp is unavailable or invalid. Please check these values before submitting.'),
+        ];
+      }
       $form['notes']['#default_value'] = $entry->notes;
       $form['warn_only']['#default_value'] = (bool) $entry->override_errors;
       $form['repo']['#default_value'] = $entry->update_repo === NULL ? $this->repo_default : (bool) $entry->update_repo;
-      if ($request->isMethod('GET')) {
-        $form['#attributes']['data-ssot-resubmit'] = '1';
-        $form['submit_upload']['#attributes']['data-ssot-resubmit-submit'] = '1';
-        $form['#attached']['library'][] = 'workbc_ssot/resubmit';
-      }
       $form['#cache']['max-age'] = 0;
     }
 
@@ -337,7 +363,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       return;
     }
 
-    $form_state->set('validation_snapshot', ['version' => 1, 'datasets' => [], 'errors' => []]);
+    $form_state->set('validation_snapshot', ['version' => 1, 'datasets' => [], 'errors' => [], 'validation_counts' => []]);
     try {
       if (!$form_state->getErrors()) {
         $this->validateUpload($form_state);
@@ -350,10 +376,6 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $form_state->setErrorByName('source_file', $this->t('❌ Could not validate the spreadsheet. Please refer to the logs for more information.'));
     }
     $this->recordValidationAttempt($form_state);
-    if ($form_state->getErrors()) {
-      $details = SsotUploadLog::validationDetails($form_state->get('validation_snapshot'));
-      $form['validation_results']['#markup'] = \Drupal::service('renderer')->renderInIsolation($details);
-    }
   }
 
   /**
@@ -486,19 +508,23 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       try {
         $rules = $this->fieldRules($entry);
         $results = [];
+        $total_applied = 0;
         $warn_only = (bool) $form_state->getValue('warn_only');
         if ($entry['shape'] === 'table') {
           foreach ($datasets[$endpoint]['rows'] as $i => $row) {
-            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label));
+            $applied = 0;
+            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label, false, $applied));
+            $total_applied += $applied;
           }
         }
         else {
-          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label);
+          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied);
         }
         $snapshot = $form_state->get('validation_snapshot');
         $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
           'result' => $result['result'], 'message' => (string) $result['message'],
         ], $results);
+        $snapshot['validation_counts'][$endpoint] = $total_applied;
         $form_state->set('validation_snapshot', $snapshot);
         if (!$warn_only) {
           $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
@@ -517,9 +543,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
     }
 
-    // Display errors if any.
     if (!empty($errors)) {
-      $form_state->setErrorByName('source_file', $this->t('Please re-upload the sheet once the errors above have been corrected.'));
+      $form_state->set('rule_errors', TRUE);
       return;
     }
 
@@ -539,6 +564,9 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   protected function recordValidationAttempt(FormStateInterface $form_state): void {
     $snapshot = $form_state->get('validation_snapshot');
     $snapshot['errors'] = array_values(array_map('strval', $form_state->getErrors()));
+    if ($form_state->get('rule_errors')) {
+      $snapshot['errors'][] = (string) $this->t('Please re-upload the sheet once the errors have been corrected.');
+    }
     $has_errors = FALSE;
     foreach ($snapshot['datasets'] as $results) {
       if (in_array('error', array_column($results, 'result'), TRUE)) {
@@ -591,6 +619,13 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     if (!$form_state->get('confirmation')) {
       $form_state->setRebuild(true);
       $form_state->set('confirmation', true);
+      return;
+    }
+    if ($form_state->get('rule_errors')) {
+      if ($key = $form_state->get('resubmit_key')) {
+        \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
+      }
+      $form_state->setRedirect($this->getRouteName());
       return;
     }
 
@@ -746,7 +781,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       ]));
       \Drupal::logger('workbc')->error($e->getMessage());
     }
-    if (\Drupal::request()->query->has('ssot_resubmit')) {
+    if ($key = $form_state->get('resubmit_key')) {
+      \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
       $form_state->setRedirect($this->getRouteName());
     }
   }

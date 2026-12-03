@@ -233,6 +233,18 @@ function workbc_ssot_process_element($element) {
   return $element;
 }
 
+/**
+* Implements hook_page_attachments().
+*/
+function workbc_ssot_page_attachments(array &$attachments) {
+  // Inject our CSS into the admin theme.
+  $config = \Drupal::config('system.theme');
+  $theme = \Drupal::theme()->getActiveTheme()->getName();
+  if ($theme == $config->get('admin')) {
+    $attachments['#attached']['library'][] = 'workbc_ssot/extra.admin';
+  }
+}
+
 /************************* SSOT FUNCTIONS ****************************/
 
 function ssot($endpoint, $method = 'GET', $options = [], $body = null): ResponseInterface | null {

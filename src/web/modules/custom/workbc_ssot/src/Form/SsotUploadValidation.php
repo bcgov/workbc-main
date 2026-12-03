@@ -250,11 +250,13 @@ trait SsotUploadValidation {
    *   Sheet title, prefixed to cell addresses in messages when non-empty.
    * @param bool $custom_only
    *   Run custom validators without the core rules.
+   * @param int|null $applied
+   *   Receives the number of checks applied, including silent successes.
    *
    * @return array
    *   List of ['result' => 'error'|'warning'|'success', 'message' => ...].
    */
-  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false)
+  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false, ?int &$applied = null)
   {
     $custom_validators = [];
     foreach ($rules as $key => $rule) {
@@ -308,6 +310,7 @@ trait SsotUploadValidation {
       return ($sheet !== '' ? "$sheet!" : '') . ($rules[$key]['cell'] ?? '') . ($row ?? '');
     };
     $results = [];
+    $silent_successes = 0;
     foreach ($rules as $key => $validation) {
       if (($validation['type'] ?? null) === 'ignore') {
         continue;
@@ -362,6 +365,9 @@ trait SsotUploadValidation {
           }
           $results[] = ['result' => $result, 'message' => $message];
         }
+        else {
+          $silent_successes++;
+        }
         if (($check['action'] ?? 'continue') === 'skip') {
           continue 2;
         }
@@ -388,6 +394,9 @@ trait SsotUploadValidation {
               '@explanation' => $this->t($this->descriptions[$type]),
               '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
             ])]);
+          }
+          else {
+            $silent_successes++;
           }
           continue;
         }
@@ -720,6 +729,7 @@ trait SsotUploadValidation {
       }
     }
 
+    $applied = count($results) + $silent_successes;
     return $results;
   }
 }

@@ -1,6 +1,5 @@
-resubmit:
-  js:
-    js/resubmit.js: {}
-  dependencies:
-    - core/drupal
-    - core/once
+extra.admin:
+  css:
+    theme:
+      css/extra.admin.css: {}
+

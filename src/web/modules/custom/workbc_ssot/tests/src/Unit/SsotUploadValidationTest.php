@@ -303,6 +303,24 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     $this->assertSame(['warning'], array_column($this->form->validateRules($rules, ['value' => 4]), 'result'));
   }
 
+  public function testAppliedCountIncludesSilentChecksAndExcludesSkippedRules(): void {
+    $rules = [
+      'noc' => ['type' => 'noc'],
+      'value' => [
+        'type' => 'abs',
+        'validators' => [fn() => ['success' => TRUE]],
+      ],
+      'blank' => [
+        'type' => 'abs',
+        'validators' => [fn() => ['success' => TRUE, 'action' => 'skip']],
+      ],
+    ];
+    $applied = NULL;
+    $results = $this->form->validateRules($rules, ['noc' => '12345', 'value' => 3, 'blank' => NULL], NULL, NULL, '', FALSE, $applied);
+    $this->assertCount(1, $results);
+    $this->assertSame(4, $applied);
+  }
+
   public function testCustomValidatorsReceiveFieldDescriptorsWithoutChangingOtherCallbacks(): void {
     $seen = [];
     $rules = [

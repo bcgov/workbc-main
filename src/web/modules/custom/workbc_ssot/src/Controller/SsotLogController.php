@@ -3,6 +3,8 @@
 namespace Drupal\workbc_ssot\Controller;
 
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Component\Utility\Crypt;
+use Drupal\Core\Form\FormState;
 use Drupal\Core\Url;
 use Drupal\file\Entity\File;
 use Drupal\user\Entity\User;
@@ -84,17 +86,50 @@ class SsotLogController extends ControllerBase {
   }
 
   /**
-   * Opens the original form with a submitted attempt selected for resubmission.
+   * Revalidates an attempt and opens its results or confirmation.
    */
   public function resubmit(int $oid): RedirectResponse {
     $entry = $this->entry($oid);
     $class = SsotUploadForms::formClass($entry->dataset_name);
-    $file = $entry->file_id ? File::load($entry->file_id) : NULL;
-    if (!$entry->submitted || !$class || !$file || !$file->access('download') || !is_file($file->getFileUri())) {
+    if (!$class || !SsotUploadLog::canResubmit($entry->valid, (bool) $entry->submitted)) {
       throw new NotFoundHttpException();
     }
+    $form_state = new FormState();
+    $form_state->setProgrammedBypassAccessCheck(FALSE);
+    $form_state->set('resubmit_entry', $entry);
+    $file = $entry->file_id ? File::load($entry->file_id) : NULL;
+    $file_available = $file && $file->access('download') && is_file($file->getFileUri());
+    $values_available = $entry->dataset_period && $entry->file_timestamp &&
+      (int) date('Y', $entry->dataset_period) <= (int) date('Y') && $entry->file_timestamp <= time();
+    if ($file_available && $values_available) {
+      $values = [
+        'year' => (int) date('Y', $entry->dataset_period),
+        'source_file' => ['fids' => (string) $file->id()],
+        'timestamp' => [
+          'date' => date('Y-m-d', $entry->file_timestamp),
+          'time' => date('H:i:s', $entry->file_timestamp),
+        ],
+        'notes' => $entry->notes,
+        'warn_only' => $entry->override_errors ? 1 : NULL,
+        'op' => (string) $this->t('Submit'),
+      ];
+      if ((new $class())->getPeriodGranularity() === 'month') {
+        $values['month'] = (int) date('n', $entry->dataset_period);
+      }
+      if ($entry->update_repo !== NULL) {
+        $values['repo'] = $entry->update_repo ? 1 : NULL;
+      }
+      $form_state->setValues($values);
+      \Drupal::formBuilder()->submitForm($class, $form_state);
+    }
+
+    $key = Crypt::randomBytesBase64();
+    \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->set($key, [
+      'datasheet' => $entry->dataset_name,
+      'storage' => $form_state->get('confirmation') ? $form_state->getStorage() : ['resubmit_entry' => $entry],
+    ]);
     return new RedirectResponse(Url::fromRoute($class::getUploadRouteName(), [], [
-      'query' => ['ssot_resubmit' => $oid],
+      'query' => ['resubmit_state' => $key],
     ])->toString());
   }
 
