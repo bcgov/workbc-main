@@ -73,4 +73,11 @@
 .card-occupational-interest__content-info {
   position: absolute;  // relative to positional context %content-title
   right: -32px;
+
+  .workbc-popover {
+    p:has(+ ul),
+    p:has(+ ol) {
+      margin-bottom: 10px;
+    }
+  }
 }
