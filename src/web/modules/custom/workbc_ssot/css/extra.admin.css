@@ -2,6 +2,11 @@
   list-style-type: none !important;
 }
 
+.ssot-validation-results details.ssot-validation-results-dataset {
+  /* Hide the admin theme's focus ring around the summary. */
+  --details-summary-shadow-color: transparent;
+}
+
 .ssot-validation-results details.ssot-validation-results-success {
   --ssot-validation-color: #26a769;
 }
@@ -18,6 +23,5 @@
 .ssot-validation-results details.ssot-validation-results-error,
 .ssot-validation-results details.ssot-validation-results-warning {
   border: 4px solid var(--ssot-validation-color);
-  /* Colour of the admin theme's focus ring around the summary. */
   --details-summary-shadow-color: var(--ssot-validation-color);
 }
