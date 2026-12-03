@@ -103,7 +103,7 @@ class Content extends SitemapBase {
     $nids2 = \Drupal::entityQuery('node')
       ->accessCheck(FALSE)
       ->condition('status', 1)
-      ->condition('type', ['career_profile', 'industry_profile', 'region_profile', 'bc_profile', 'workbc_centre'], 'IN')
+      ->condition('type', ['career_profile', 'industry_profile', 'region_profile', 'bc_profile', 'workbc_centre', 'lmo_report_2024', 'labour_market_monthly'], 'IN')
       ->sort('title')
       ->execute();
     $nids3 = \Drupal::entityQuery('node')
@@ -143,6 +143,12 @@ class Content extends SitemapBase {
         case 'news':
         case 'success_story':
           $parts = ['quick-reads', end($parts)];
+          break;
+        case 'lmo_report_2024':
+          $parts = ['labour-market', end($parts)];
+          break;
+        case 'labour_market_monthly':
+          $parts = ['labour-market', 'bcs-economy', end($parts)];
           break;
         default:
           break;
