@@ -187,6 +187,8 @@ function workbc_extra_fields_chart_definition_alter(array &$definition, array $e
     'career-composition-job-openings',
     'region-composition-job-openings',
     'bc-composition-job-openings',
+    'industry-employment-by-sex',
+    'industry-bc-average',
   ])) {
     $definition['options']['tooltip']['text'] = 'percentage';
   }
