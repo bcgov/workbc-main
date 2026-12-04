@@ -58,6 +58,8 @@ Routes:
 | `workbc_ssot.labour_force_survey` | `/admin/config/workbc/ssot/labour-force-survey` | `SsotUploadLabourForceSurveyForm` |
 | `workbc_ssot.high_opportunity_occupations` | `/admin/config/workbc/ssot/high-opportunity-occupations` | `SsotUploadHighOpportunityOccupationsForm` |
 | `workbc_ssot.career_profile` | `/admin/config/workbc/ssot/career-profile` | `SsotUploadCareerProfileForm` |
+| `workbc_ssot.career_transition_opportunities` | `/admin/config/workbc/ssot/career-transition-opportunities` | `SsotUploadCareerTransitionOpportunitiesForm` |
+| `workbc_ssot.openings_careers` | `/admin/config/workbc/ssot/openings-careers` | `SsotUploadOpeningsCareersForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary

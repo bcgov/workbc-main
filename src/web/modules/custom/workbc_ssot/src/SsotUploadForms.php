@@ -4,10 +4,12 @@ namespace Drupal\workbc_ssot;
 
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\workbc_ssot\Form\SsotUploadCareerProfileForm;
+use Drupal\workbc_ssot\Form\SsotUploadCareerTransitionOpportunitiesForm;
 use Drupal\workbc_ssot\Form\SsotUploadHighOpportunityOccupationsForm;
 use Drupal\workbc_ssot\Form\SsotUploadIndustryProfileForm;
 use Drupal\workbc_ssot\Form\SsotUploadLabourForceSurveyForm;
 use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
+use Drupal\workbc_ssot\Form\SsotUploadOpeningsCareersForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Symfony\Component\Routing\Route;
 
@@ -36,6 +38,14 @@ class SsotUploadForms {
     SsotUploadCareerProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Career Profile.',
       'weight' => 30,
+    ],
+    SsotUploadCareerTransitionOpportunitiesForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Career Transition Opportunities.',
+      'weight' => 50,
+    ],
+    SsotUploadOpeningsCareersForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Job Openings by Industry LMO.',
+      'weight' => 60,
     ],
   ];
 
