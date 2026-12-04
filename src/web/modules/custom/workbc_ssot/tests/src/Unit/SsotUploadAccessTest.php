@@ -52,6 +52,17 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
     $upload_routes = $registry->routes();
     $upload_permissions = $registry->permissions();
     $upload_links = SsotUploadForms::menuLinks();
+    $ordered_upload_links = $upload_links;
+    uasort($ordered_upload_links, static fn(array $a, array $b): int => $a['weight'] <=> $b['weight']);
+    $this->assertSame([
+      'B.C. Labour Market Outlook: Career Profile',
+      'B.C. Labour Market Outlook: Industry Profile',
+      'B.C. Labour Market Outlook: Job Openings by Industry',
+      'Career Transition Opportunities',
+      'High Opportunity Occupations',
+      'Labour Force Survey',
+      'Labour Market Monthly Update',
+    ], array_values(array_map(static fn(array $link): string => (string) $link['title'], $ordered_upload_links)));
     $forms = [];
     foreach (glob("$path/src/Form/SsotUpload*Form.php") as $file) {
       $class = 'Drupal\\workbc_ssot\\Form\\' . basename($file, '.php');

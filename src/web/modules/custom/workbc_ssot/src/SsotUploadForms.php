@@ -21,7 +21,7 @@ class SsotUploadForms {
   private const FORMS = [
     SsotUploadLmmuForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Market Monthly Update.',
-      'weight' => 0,
+      'weight' => 60,
     ],
     SsotUploadIndustryProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Industry Profile.',
@@ -29,23 +29,23 @@ class SsotUploadForms {
     ],
     SsotUploadLabourForceSurveyForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Force Survey.',
-      'weight' => 20,
+      'weight' => 50,
     ],
     SsotUploadHighOpportunityOccupationsForm::class => [
       'description' => 'Upload a new datasheet to the SSoT High Opportunity Occupations.',
-      'weight' => 30,
+      'weight' => 40,
     ],
     SsotUploadCareerProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Career Profile.',
-      'weight' => 30,
+      'weight' => 0,
     ],
     SsotUploadCareerTransitionOpportunitiesForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Career Transition Opportunities.',
-      'weight' => 50,
+      'weight' => 30,
     ],
     SsotUploadOpeningsCareersForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Job Openings by Industry LMO.',
-      'weight' => 60,
+      'weight' => 20,
     ],
   ];
 
