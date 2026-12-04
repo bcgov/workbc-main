@@ -14,7 +14,7 @@ class SsotUploadOpeningsCareersForm extends SsotUploadFormBase {
 
   protected static string $id = 'openings_careers';
   protected static string $title = 'B.C. Labour Market Outlook';
-  protected string $label = '{year} B.C. Labour Market Outlook';
+  protected string $label = 'B.C. Labour Market Outlook';
   protected ?string $author = '';
 
   protected bool $repo_default = FALSE;

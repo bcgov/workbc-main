@@ -14,8 +14,6 @@ class SsotUploadCareerTransitionOpportunitiesForm extends SsotUploadFormBase {
 
   protected static string $id = 'career_transition_opportunities';
   protected static string $title = 'Career Transition Opportunities';
-  protected string $label = '{year} Career Transition Opportunities';
-  protected ?string $author = '';
 
   protected bool $repo_default = FALSE;
 
