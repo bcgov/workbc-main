@@ -13,7 +13,7 @@ namespace Drupal\workbc_ssot\Form;
 class SsotUploadOpeningsCareersForm extends SsotUploadFormBase {
 
   protected static string $id = 'openings_careers';
-  protected static string $title = 'B.C. Labour Market Outlook';
+  protected static string $title = 'B.C. Labour Market Outlook: Job Openings by Industry';
   protected string $label = 'B.C. Labour Market Outlook';
   protected ?string $author = '';
 
