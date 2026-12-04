@@ -13,10 +13,10 @@ class SsotValidationFilter extends InOperator {
 
   public function getValueOptions() {
     $this->valueOptions = [
-      'success' => $this->t('Valid'),
-      'failure' => $this->t('Invalid'),
-      'overridden' => $this->t('Errors overridden'),
-      'unknown' => $this->t('Unknown'),
+      'success' => $this->t('✅ Valid'),
+      'failure' => $this->t('❌ Invalid'),
+      'overridden' => $this->t('⚠️ Errors overridden'),
+      'unknown' => $this->t('❓ Unknown'),
     ];
     return $this->valueOptions;
   }

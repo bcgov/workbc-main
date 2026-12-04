@@ -546,7 +546,8 @@ themselves are not transactional.
 `workbc_ssot.views.inc` exposes the table to Views. The **SSoT upload log** view
 displays registered datasheet titles (or the ID for unknown historical entries),
 uses the registered form's period granularity, and offers datasheet and validity
-filters. Validity is displayed as ✅, ❌, ⚠️ (overridden), or ? (unknown).
+filters. The **Valid?** filter prefixes each status with the same icon shown in
+the log: ✅ Valid, ❌ Invalid, ⚠️ Errors overridden, or ❓ Unknown.
 Operations provide a detail page with a linked user, datasheet title, visible
 status explanation, and the saved, collapsible validation list, plus
 resubmission for successful or overridden entries belonging to registered

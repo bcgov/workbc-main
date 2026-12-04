@@ -34,7 +34,7 @@ class SsotValidationStatus extends FieldPluginBase {
         break;
 
       default:
-        $icon = '?';
+        $icon = '❓';
         $label = t('Validation result is unavailable.');
     }
     return [

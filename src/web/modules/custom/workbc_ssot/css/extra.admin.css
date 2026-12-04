@@ -2,7 +2,8 @@
   list-style-type: none !important;
 }
 
-.ssot-validation-results details.ssot-validation-results-dataset {
+.ssot-validation-results details.ssot-validation-results-dataset,
+.ssot-validation-results details.ssot-validation-results-form {
   /* Hide the admin theme's focus ring around the summary. */
   --details-summary-shadow-color: transparent;
 }

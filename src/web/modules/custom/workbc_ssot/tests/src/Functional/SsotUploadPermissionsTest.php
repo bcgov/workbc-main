@@ -258,7 +258,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $ids['overridden']);
     $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '⚠️ Validation errors were overridden.');
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $ids['unknown']);
-    $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '? Validation result is unavailable.');
+    $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Valid?"]]/td[2]', '❓ Validation result is unavailable.');
     $this->assertSession()->pageTextContains('Validation results were not recorded');
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $retired_id);
     $this->assertSession()->elementTextContains('xpath', '//tr[td[1][normalize-space(.) = "Datasheet"]]/td[2]', '<b>retired_sheet</b>');
