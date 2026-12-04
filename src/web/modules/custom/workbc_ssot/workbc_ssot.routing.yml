@@ -1,10 +1,32 @@
-workbc_ssot.lmmu:
-  path: '/admin/config/workbc/ssot/lmmu'
+route_callbacks:
+  - '\Drupal\workbc_ssot\SsotUploadForms::routes'
+
+workbc_ssot.log_view:
+  path: '/admin/config/workbc/ssot/log/{oid}'
   defaults:
-    _title: 'SSoT: Labour Market Monthly Update'
-    _form: '\Drupal\workbc_ssot\Form\SsotUploadLmmuForm'
+    _title: 'SSoT: Upload Record'
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::view'
   requirements:
     _permission: 'administer ssot settings'
+    oid: '\d+'
+
+workbc_ssot.log_resubmit:
+  path: '/admin/config/workbc/ssot/log/{oid}/resubmit'
+  methods: [GET]
+  defaults:
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::resubmit'
+  requirements:
+    _permission: 'administer ssot settings'
+    _csrf_token: 'TRUE'
+    oid: '\d+'
+
+workbc_ssot.uploads:
+  path: '/admin/config/workbc/ssot/upload'
+  defaults:
+    _title: 'SSoT: Upload Datasheets'
+    _controller: '\Drupal\system\Controller\SystemController::systemAdminMenuBlockPage'
+  requirements:
+    _custom_access: 'workbc_ssot.upload_access:access'
 
 workbc_ssot.refresh:
   path: '/admin/config/workbc/ssot/refresh'
@@ -13,3 +35,4 @@ workbc_ssot.refresh:
     _form: '\Drupal\workbc_ssot\Form\SsotRefreshForm'
   requirements:
     _permission: 'administer ssot settings'
+

@@ -1,8 +1,5 @@
-validation-toggle:
-  js:
-    js/validation-toggle.js: {}
-  dependencies:
-    - core/jquery
-    - core/drupalSettings
-    - core/once
-    - core/drupal
+extra.admin:
+  css:
+    theme:
+      css/extra.admin.css: {}
+

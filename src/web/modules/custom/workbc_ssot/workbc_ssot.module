@@ -4,14 +4,15 @@ use Drupal\Core\StreamWrapper\StreamWrapperManager;
 use GuzzleHttp\Client;
 use Psr\Http\Message\ResponseInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Session\AccountInterface;
 use Drupal\field\Entity\FieldStorageConfig;
+use Drupal\Core\Utility\Error;
+use Drupal\workbc_ssot\SsotUploadForms;
+use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 
 define("NULL_VALUE", -999999);
-
-const SSOT_ROUTES = [
-  'workbc_ssot.lmmu',
-  'view.ssot_log.page_1'
-];
 
 const SSOT_DATASETS = [
   'wages' => [
@@ -84,6 +85,18 @@ const SSOT_DATASETS = [
   'lmo_report_2024_job_openings_north_coast_nechako' => [],
   'lmo_report_2024_job_openings_northeast' => [],
 ];
+
+/**
+ * Implements hook_menu_links_discovered_alter().
+ */
+function workbc_ssot_menu_links_discovered_alter(array &$links) {
+  foreach (SsotUploadForms::menuLinks() as $name => $definition) {
+    if (isset($links[$name])) {
+      throw new \LogicException("Duplicate SSoT upload menu link $name.");
+    }
+    $links[$name] = $definition;
+  }
+}
 
 /**
  * Implements hook_cron.
@@ -182,6 +195,18 @@ function workbc_ssot_file_download($uri) {
 }
 
 /**
+ * Implements hook_file_access().
+ */
+function workbc_ssot_file_access(EntityInterface $entity, $operation, AccountInterface $account) {
+  if ($operation === 'download' && !$entity->isNew() && $account->hasPermission(SsotUploadAccess::ADMIN_PERMISSION) &&
+      \Drupal::database()->select('workbc_ssot_log', 'l')
+        ->condition('file_id', $entity->id())->range(0, 1)->countQuery()->execute()->fetchField()) {
+    return AccessResult::allowed()->cachePerPermissions()->setCacheMaxAge(0);
+  }
+  return AccessResult::neutral()->cachePerPermissions()->setCacheMaxAge(0);
+}
+
+/**
  * Implements hook_element_info_alter().
  */
 function workbc_ssot_element_info_alter(array &$types) {
@@ -209,15 +234,14 @@ function workbc_ssot_process_element($element) {
 }
 
 /**
- * Implements hook_menu_links_discovered_alter().
- */
-function workbc_ssot_menu_links_discovered_alter(&$links) {
-  if (empty(\Drupal::config('workbc')->get('features.ssot_upload'))) {
-    foreach ($links as $key => $link) {
-      if (array_key_exists('route_name', $link) && in_array($link['route_name'], SSOT_ROUTES)) {
-        unset($links[$key]);
-      }
-    }
+* Implements hook_page_attachments().
+*/
+function workbc_ssot_page_attachments(array &$attachments) {
+  // Inject our CSS into the admin theme.
+  $config = \Drupal::config('system.theme');
+  $theme = \Drupal::theme()->getActiveTheme()->getName();
+  if ($theme == $config->get('admin')) {
+    $attachments['#attached']['library'][] = 'workbc_ssot/extra.admin';
   }
 }
 
@@ -416,8 +440,8 @@ function ssotCareerProfile($noc) {
   return $data;
 }
 
-function ssotParseDateRange($schema, $section, $field = "") {
-  $match = "";
+function ssotParseDateRange($schema, $section, $field = "", $sources = null) {
+  $match = NULL;
   if (isset($schema['definitions'][$section]['properties'][$field]['description'])) {
     $text = $schema['definitions'][$section]['properties'][$field]['description'];
     preg_match('#\{(.*?)\}#', $text, $match);
@@ -425,6 +449,37 @@ function ssotParseDateRange($schema, $section, $field = "") {
   else if (isset($schema['definitions'][$section]['description'])) {
     $text = $schema['definitions'][$section]['description'];
     preg_match('#\{(.*?)\}#', $text, $match);
+  }
+  if(isset($sources)) {
+    if (isset($sources[$section])) {
+      if (isset($sources[$section]['period'])) {
+        $year = intval(date('Y', strtotime($sources[$section]['period'])));
+      }
+      else {
+        \Drupal::logger('workbc')->error('SSoT Sources endpoint "@section" missing period (year).', ['@section' => $section]);
+        return "";
+      }
+    }
+    else {
+      if (isset($sources['period'])) {
+        $year = intval(date('Y', strtotime($sources['period'])));
+      }
+      else {
+        \Drupal::logger('workbc')->error('SSoT Sources endpoint "@section" missing period (year).', ['@section' => $section]);
+        return "";
+      }
+    }
+
+    preg_match('/^\{?(-?\d+)(?:-(-?\d+))?\}?$/', $match[1], $matches);
+    $years = array_slice($matches, 1);
+    foreach($years as $key => $value) {
+      $years[$key] = $year + $value;
+    }
+    $match[1] = implode('-', $years);
+  }
+  else {
+    \Drupal::logger('workbc')->error('SSoT Sources missing.');
+    return "";
   }
   return empty($match) ? "" : $match[1];
 }
@@ -615,7 +670,7 @@ function ssotProcessEmploymentIndustry($ssotdata) {
 }
 
 function ssotIndustryKey($industry_name, $industries) {
-  $index = array_search($industry_name, array_column($industries, 'name'));
+  $index = array_search(strtolower($industry_name), array_map('strtolower', array_column($industries, 'name')));
   $keys = array_keys($industries);
   return $keys[$index];
 }
