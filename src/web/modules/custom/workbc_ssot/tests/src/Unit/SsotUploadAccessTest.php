@@ -75,7 +75,7 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
 
       $this->assertSame("Upload SSoT datasheet <em>$title</em>.", (string) $upload_permissions[$permission]['title']);
       $this->assertSame('\\' . $class, $upload_routes[$route_name]->getDefault('_form'));
-      $this->assertSame('/admin/config/workbc/ssot/' . str_replace('_', '-', $id), $upload_routes[$route_name]->getPath());
+      $this->assertSame('/admin/config/workbc/ssot/upload/' . str_replace('_', '-', $id), $upload_routes[$route_name]->getPath());
       $this->assertSame($title, $upload_routes[$route_name]->getDefault('_title'));
       $this->assertSame('\\' . $class . '::access', $upload_routes[$route_name]->getRequirement('_custom_access'));
       $this->assertSame('workbc_ssot.uploads', $upload_links[$route_name]['parent']);
@@ -144,7 +144,7 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
       $routes = $registry->routes();
       $links = SsotUploadForms::menuLinks();
       $permissions = $registry->permissions();
-      $this->assertSame('/admin/config/workbc/ssot/new-sheet', $routes['workbc_ssot.new_sheet']->getPath());
+      $this->assertSame('/admin/config/workbc/ssot/upload/new-sheet', $routes['workbc_ssot.new_sheet']->getPath());
       $this->assertSame('Renamed upload', $routes['workbc_ssot.new_sheet']->getDefault('_title'));
       $this->assertSame('Renamed upload', (string) $links['workbc_ssot.new_sheet']['title']);
       $this->assertSame('Upload SSoT datasheet <em>Renamed upload</em>.', (string) $permissions['upload ssot datasheet new_sheet']['title']);

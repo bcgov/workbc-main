@@ -17,7 +17,7 @@ class SsotValidationFilterTest extends UnitTestCase {
       'success' => '✅ Valid',
       'failure' => '❌ Invalid',
       'overridden' => '⚠️ Errors overridden',
-      'unknown' => '❔ Unknown',
+      'unknown' => '❓ Unknown',
     ], array_map(static fn($label): string => (string) $label, $filter->getValueOptions()));
   }
 

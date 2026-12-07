@@ -86,7 +86,7 @@ class SsotUploadForms {
     foreach (self::definitions() as $name => $definition) {
       $class = $definition['class'];
       $routes[$name] = new Route(
-        '/admin/config/workbc/ssot/' . str_replace('_', '-', $class::getUploadId()),
+        '/admin/config/workbc/ssot/upload/' . str_replace('_', '-', $class::getUploadId()),
         ['_title' => $class::getUploadTitle(), '_form' => '\\' . $class],
         ['_custom_access' => '\\' . $class . '::access']
       );

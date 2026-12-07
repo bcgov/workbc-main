@@ -85,7 +85,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
       $class = 'Drupal\\workbc_ssot\\Form\\' . basename($file, '.php');
       $id = $class::getUploadId();
       $sheets[$id] = [
-        'path' => '/admin/config/workbc/ssot/' . str_replace('_', '-', $id),
+        'path' => '/admin/config/workbc/ssot/upload/' . str_replace('_', '-', $id),
         'title' => $class::getUploadTitle(),
       ];
     }
@@ -135,9 +135,9 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->drupalLogin($this->drupalCreateUser([]));
     foreach ([
       '/admin/config/workbc/ssot/upload',
-      '/admin/config/workbc/ssot/monthly-labour-market-updates',
-      '/admin/config/workbc/ssot/industry-outlook',
-      '/admin/config/workbc/ssot/labour-force-survey',
+      '/admin/config/workbc/ssot/upload/monthly-labour-market-updates',
+      '/admin/config/workbc/ssot/upload/industry-outlook',
+      '/admin/config/workbc/ssot/upload/labour-force-survey',
       '/admin/config/workbc/ssot/log',
       '/admin/config/workbc/ssot/refresh',
     ] as $path) {
@@ -154,9 +154,9 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
       $this->assertSession()->linkExists($title);
     }
     foreach ([
-      '/admin/config/workbc/ssot/monthly-labour-market-updates',
-      '/admin/config/workbc/ssot/industry-outlook',
-      '/admin/config/workbc/ssot/labour-force-survey',
+      '/admin/config/workbc/ssot/upload/monthly-labour-market-updates',
+      '/admin/config/workbc/ssot/upload/industry-outlook',
+      '/admin/config/workbc/ssot/upload/labour-force-survey',
       '/admin/config/workbc/ssot/log',
       '/admin/config/workbc/ssot/refresh',
     ] as $path) {
@@ -168,7 +168,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
   public function testValidationAttemptsAndLogView(): void {
     $account = $this->drupalCreateUser(['administer ssot settings']);
     $this->drupalLogin($account);
-    $this->drupalGet('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->drupalGet('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->submitForm([], 'Submit');
     $entries = $this->container->get('database')->select('workbc_ssot_log', 'l')
       ->fields('l')->execute()->fetchAll();
@@ -178,7 +178,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertEquals(0, $entries[0]->submitted);
     $snapshot = json_decode($entries[0]->validation_results, TRUE, 512, JSON_THROW_ON_ERROR);
     $this->assertNotEmpty($snapshot['errors']);
-    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->assertSession()->fieldExists('Year');
     $this->assertSession()->pageTextNotContains('Validation results');
 
@@ -342,7 +342,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->getSession()->visit($confirmation_url);
     $this->assertSession()->pageTextContains('Are you sure');
     $this->submitForm([], 'Confirm');
-    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->assertSession()->pageTextContains('An error occurred while updating');
     $this->assertSession()->pageTextNotContains('Are you sure');
     $this->getSession()->visit($confirmation_url);
@@ -430,7 +430,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertGreaterThanOrEqual(count($snapshot['datasets']['high_opportunity_occupations']), $snapshot['validation_counts']['high_opportunity_occupations']);
     $results_url = $this->getSession()->getCurrentUrl();
     $this->submitForm([], 'Cancel');
-    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->assertSession()->fieldExists('Year');
     $this->assertSession()->fieldNotExists('Update SSoT repo');
     $this->getSession()->visit($results_url);
@@ -438,7 +438,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
 
     $invalid_path = $this->container->get('file_system')->realpath('public://') . '/invalid.xlsx';
     file_put_contents($invalid_path, 'not a spreadsheet');
-    $this->drupalGet('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->drupalGet('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->getSession()->getPage()->attachFileToField('files[source_file]', $invalid_path);
     $this->submitForm([], 'Upload');
     $this->assertEquals(4, $database->select('workbc_ssot_log', 'l')->countQuery()->execute()->fetchField());
@@ -498,7 +498,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
 
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $failed->oid . '/resubmit');
     $this->assertSession()->statusCodeEquals(403);
-    $this->drupalGet('/admin/config/workbc/ssot/high-opportunity-occupations', ['query' => ['ssot_resubmit' => $failed->oid]]);
+    $this->drupalGet('/admin/config/workbc/ssot/upload/high-opportunity-occupations', ['query' => ['ssot_resubmit' => $failed->oid]]);
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->fieldExists('Year');
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $failed_submitted_id . '/resubmit');
@@ -610,7 +610,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertEquals(0, $entry->submitted);
     $this->assertSession()->buttonExists('Cancel');
     $this->submitForm([], 'Cancel');
-    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/high-opportunity-occupations');
+    $this->assertSession()->addressEquals('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
     $this->assertSession()->fieldExists('Year');
 
     $missing = File::create(['uri' => 'private://ssot/missing.xlsx', 'uid' => $account->id()]);

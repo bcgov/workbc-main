@@ -53,13 +53,13 @@ Routes:
 | `workbc_ssot.log_view` | `/admin/config/workbc/ssot/log/{oid}` | Upload-attempt details |
 | `workbc_ssot.log_resubmit` | `/admin/config/workbc/ssot/log/{oid}/resubmit` | Revalidate a logged upload attempt |
 | `workbc_ssot.uploads` | `/admin/config/workbc/ssot/upload` | Links to the upload forms, using Drupal's standard admin menu listing |
-| `workbc_ssot.monthly_labour_market_updates` | `/admin/config/workbc/ssot/monthly-labour-market-updates` | `SsotUploadLmmuForm` |
-| `workbc_ssot.industry_outlook` | `/admin/config/workbc/ssot/industry-outlook` | `SsotUploadIndustryProfileForm` |
-| `workbc_ssot.labour_force_survey` | `/admin/config/workbc/ssot/labour-force-survey` | `SsotUploadLabourForceSurveyForm` |
-| `workbc_ssot.high_opportunity_occupations` | `/admin/config/workbc/ssot/high-opportunity-occupations` | `SsotUploadHighOpportunityOccupationsForm` |
-| `workbc_ssot.career_profile` | `/admin/config/workbc/ssot/career-profile` | `SsotUploadCareerProfileForm` |
-| `workbc_ssot.career_transition_opportunities` | `/admin/config/workbc/ssot/career-transition-opportunities` | `SsotUploadCareerTransitionOpportunitiesForm` |
-| `workbc_ssot.openings_careers` | `/admin/config/workbc/ssot/openings-careers` | `SsotUploadOpeningsCareersForm` |
+| `workbc_ssot.monthly_labour_market_updates` | `/admin/config/workbc/ssot/upload/monthly-labour-market-updates` | `SsotUploadLmmuForm` |
+| `workbc_ssot.industry_outlook` | `/admin/config/workbc/ssot/upload/industry-outlook` | `SsotUploadIndustryProfileForm` |
+| `workbc_ssot.labour_force_survey` | `/admin/config/workbc/ssot/upload/labour-force-survey` | `SsotUploadLabourForceSurveyForm` |
+| `workbc_ssot.high_opportunity_occupations` | `/admin/config/workbc/ssot/upload/high-opportunity-occupations` | `SsotUploadHighOpportunityOccupationsForm` |
+| `workbc_ssot.career_profile` | `/admin/config/workbc/ssot/upload/career-profile` | `SsotUploadCareerProfileForm` |
+| `workbc_ssot.career_transition_opportunities` | `/admin/config/workbc/ssot/upload/career-transition-opportunities` | `SsotUploadCareerTransitionOpportunitiesForm` |
+| `workbc_ssot.openings_careers` | `/admin/config/workbc/ssot/upload/openings-careers` | `SsotUploadOpeningsCareersForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary
@@ -587,8 +587,8 @@ manually.
 4. Register the form class, menu description and weight in
    `SsotUploadForms::FORMS`. Drupal generates the route, menu link and
    `upload ssot datasheet <id>` permission from the form's static ID and title.
-   The route path is `/admin/config/workbc/ssot/<id>` with underscores replaced
-   by hyphens. The base class grants route access to that permission or
+   The route path is `/admin/config/workbc/ssot/upload/<id>` with underscores
+   replaced by hyphens. The base class grants route access to that permission or
    `administer ssot settings`. Rebuild caches; no new tab is needed.
 5. Add the workbook and migrator CSVs to `tests/fixtures/` and extend the
    [tests](#tests); the payload must match `load/<endpoint>.csv` cell-by-cell.

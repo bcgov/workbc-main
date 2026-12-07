@@ -3,6 +3,17 @@ services:
     class: Drupal\workbc_ssot\Routing\SsotUploadAccess
     arguments: ['@user.permissions']
 
+  # Replace filehash's subscriber to skip duplicate-file validation on the
+  # SSoT upload form routes; inherits its event_subscriber tag when decorating.
+  workbc_ssot.file_validation_subscriber:
+    class: Drupal\workbc_ssot\EventSubscriber\SsotFileValidationSubscriber
+    decorates: filehash.file_validation_subscriber
+    arguments:
+      - '@config.factory'
+      - '@validation.constraint'
+      - '@file.recursive_validator'
+      - '@current_route_match'
+
   workbc_ssot.queue_worker:
     class: Drupal\workbc_ssot\Plugin\QueueWorker\SsotUploader
 
