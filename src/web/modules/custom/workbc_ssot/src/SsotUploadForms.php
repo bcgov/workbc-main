@@ -8,6 +8,7 @@ use Drupal\workbc_ssot\Form\SsotUploadCareerTransitionOpportunitiesForm;
 use Drupal\workbc_ssot\Form\SsotUploadHighOpportunityOccupationsForm;
 use Drupal\workbc_ssot\Form\SsotUploadIndustryProfileForm;
 use Drupal\workbc_ssot\Form\SsotUploadLabourForceSurveyForm;
+use Drupal\workbc_ssot\Form\SsotUploadOpeningsIndustryForm;
 use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
 use Drupal\workbc_ssot\Form\SsotUploadOpeningsCareersForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
@@ -46,6 +47,10 @@ class SsotUploadForms {
     SsotUploadOpeningsCareersForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Job Openings by Industry LMO.',
       'weight' => 20,
+    ],
+    SsotUploadOpeningsIndustryForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Top 10 Careers by Aggregate Industry.',
+      'weight' => 70,
     ],
   ];
 
