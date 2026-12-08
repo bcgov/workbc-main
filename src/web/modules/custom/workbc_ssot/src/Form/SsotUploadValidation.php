@@ -254,11 +254,13 @@ trait SsotUploadValidation {
    *   Receives the number of checks applied, including silent successes.
    * @param bool $ignore_errors
    *   Report every error as a warning, flagged with 'overridden' => TRUE.
+   * @param bool $include_silent_successes
+   *   Include success messages for checks that are normally silent.
    *
    * @return array
    *   List of ['result' => 'error'|'warning'|'success', 'message' => ...].
    */
-  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false, ?int &$applied = null, bool $ignore_errors = false)
+  function validateRules(array $rules, array $dataset, ?array $dataset_crosscheck = null, ?int $row = null, string $sheet = '', bool $custom_only = false, ?int &$applied = null, bool $ignore_errors = false, bool $include_silent_successes = false)
   {
     $custom_validators = [];
     foreach ($rules as $key => $rule) {
@@ -354,7 +356,16 @@ trait SsotUploadValidation {
         $result = $check['success'] ? 'success' :
           (in_array('validators', $warn_only, true) || in_array($validator['name'], $warn_only, true) ? 'warning' : $error);
         $explanation = $check['explanation'] ?? '';
-        if ($result !== 'success' || trim($explanation) !== '') {
+        if ($result === 'success' && trim($explanation) === '' && $include_silent_successes) {
+          $results[] = ['result' => 'success', 'message' => $this->t('@icon @cell (<strong>@key = @value</strong>) passed validation @validator.', [
+            '@icon' => $icons['success'],
+            '@cell' => $location,
+            '@key' => $key,
+            '@value' => $value ?? 'N/A',
+            '@validator' => $validator['name'],
+          ])];
+        }
+        elseif ($result !== 'success' || trim($explanation) !== '') {
           $arguments = [
             '@icon' => $icons[$result],
             '@cell' => $location,
@@ -400,6 +411,15 @@ trait SsotUploadValidation {
               '@explanation' => $this->t($this->descriptions[$type]),
               '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
             ])]);
+          }
+          elseif ($include_silent_successes) {
+            $results[] = ['result' => 'success', 'message' => $this->t('@icon @cell (<strong>@key = @value</strong>) conforms to: <em>@explanation</em>', [
+              '@icon' => $icons['success'],
+              '@cell' => $cell,
+              '@key' => $key,
+              '@value' => $value,
+              '@explanation' => $this->t($this->descriptions[$type]),
+            ])];
           }
           else {
             $silent_successes++;

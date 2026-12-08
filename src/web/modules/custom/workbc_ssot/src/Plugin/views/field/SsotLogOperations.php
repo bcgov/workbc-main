@@ -17,12 +17,16 @@ class SsotLogOperations extends FieldPluginBase {
 
   public function render(ResultRow $values) {
     $id = $this->getValue($values);
+    $valid = $this->getValue($values, 'valid');
     $links = [
       'view' => ['title' => $this->t('View'), 'url' => Url::fromRoute('workbc_ssot.log_view', ['oid' => $id])],
     ];
     if (SsotUploadForms::formClass((string) $this->getValue($values, 'dataset_name')) &&
-        SsotUploadLog::canResubmit($this->getValue($values, 'valid'), (bool) $this->getValue($values, 'submitted'))) {
-      $links['resubmit'] = ['title' => $this->t('Resubmit'), 'url' => Url::fromRoute('workbc_ssot.log_resubmit', ['oid' => $id])];
+        SsotUploadLog::canResubmit($valid, (bool) $this->getValue($values, 'submitted'))) {
+      $links['resubmit'] = [
+        'title' => $valid === 'failure' ? $this->t('Resubmit and ignore errors') : $this->t('Resubmit'),
+        'url' => Url::fromRoute('workbc_ssot.log_resubmit', ['oid' => $id]),
+      ];
     }
     return ['#type' => 'operations', '#links' => $links];
   }

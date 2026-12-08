@@ -30,6 +30,21 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     return array_column($this->form->validateRules($rules, ['f' => $value], $crosscheck), 'result');
   }
 
+  public function testTableCanIncludeNormallySilentSuccesses(): void {
+    $rules = [
+      'noc' => ['cell' => 'A', 'type' => 'noc', 'validators' => ['check' => fn() => ['success' => TRUE]]],
+    ];
+    $applied = 0;
+    $results = $this->form->validateRules($rules, ['noc' => '12345'], null, 3, 'Data', false, $applied, false, true);
+
+    $this->assertSame(2, $applied);
+    $this->assertSame(['success', 'success'], array_column($results, 'result'));
+    $this->assertStringContainsString('Data!A3', static::text($results[0]));
+    $this->assertStringContainsString('passed validation check', static::text($results[0]));
+    $this->assertStringContainsString('Data!A3', static::text($results[1]));
+    $this->assertSame([], $this->form->validateRules($rules, ['noc' => '12345']));
+  }
+
   #[DataProvider('blankIfProvider')]
   public function testConditionalBlanks($value, string $region, bool $warn_only, string $expected): void {
     // The lookup field comes last to exercise order-independent resolution.

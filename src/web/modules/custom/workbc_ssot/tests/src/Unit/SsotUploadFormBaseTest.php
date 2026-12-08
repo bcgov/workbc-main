@@ -28,6 +28,7 @@ use Drupal\Core\TempStore\PrivateTempStoreFactory;
 use Drupal\file\Entity\File;
 use Drupal\file\FileInterface;
 use Drupal\workbc_ssot\Form\SsotUploadFormBase;
+use Drupal\workbc_ssot\SsotUploadLog;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -529,7 +530,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
   }
 
   #[DataProvider('customValidationFormProvider')]
-  public function testCustomValidationHonorsGlobalAndLocalWarnings(bool $global_warning, bool $local_warning, bool $invalid, bool $blocked, bool $skip = false): void {
+  public function testCustomValidationHonorsGlobalAndLocalWarnings(bool $global_warning, bool $local_warning, bool $invalid, bool $blocked, bool $skip = false, bool $table = false): void {
     $path = tempnam(sys_get_temp_dir(), 'ssot-validator-');
     IOFactory::createWriter($this->workbookFixture(), 'Xlsx')->save($path);
     $state = new FormState();
@@ -589,6 +590,14 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
           'warn_only' => $local_warning ? ['check'] : [],
         ]],
       ];
+      if ($table) {
+        $entry = $this->tableEntry(['fields' => [
+          'region' => ['type' => 'ignore'],
+          'num' => ['type' => 'pct', 'validators' => ['check' => fn() => ['success' => TRUE]]],
+          'pct' => ['type' => 'ignore'],
+          'avg' => ['type' => 'ignore'],
+        ], 'fill_down' => []]);
+      }
       $form = $this->form(['example' => $entry]);
       $state->setValue('source_file', [1]);
       $state->setValue('timestamp', new \DateTimeImmutable('2024-01-01'));
@@ -596,6 +605,21 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       $state->setValue('warn_only', $global_warning);
       $form_array = [];
       $form->validateForm($form_array, $state);
+      if ($table) {
+        $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(['first_row' => 3, 'count' => 3], $snapshot['table_rows']['example']);
+        $this->assertSame([3, 3, 4, 4, 5, 5], array_column($snapshot['datasets']['example'], 'row'));
+        $this->assertSame(6, $snapshot['validation_counts']['example']);
+        $this->assertSame($global_warning ? 'overridden' : 'failure', $saved['valid']);
+        $display = SsotUploadLog::validationDetails($snapshot)['datasets']['example'];
+        $this->assertSame('✅ Row 3', (string) $display['success']['rows'][0]['#title']);
+        $this->assertSame('⚠️ Row 4', (string) $display['warning']['rows'][0]['#title']);
+        $status = $global_warning ? 'warning' : 'error';
+        $index = $global_warning ? 1 : 0;
+        $this->assertSame(($global_warning ? '⚠️' : '❌') . ' Row 5', (string) $display[$status]['rows'][$index]['#title']);
+        $this->assertCount(2, $display[$status]['rows'][$index]['results']['#items']);
+        return;
+      }
       $this->assertSame($invalid, isset($state->getErrors()['source_file']));
       $this->assertSame($blocked && !$invalid, (bool) $state->get('rule_errors'));
       $this->assertSame($blocked ? 'failure' : ($global_warning ? 'overridden' : 'success'), $saved['valid']);
@@ -631,6 +655,8 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       'unexplained skip still blocks' => [false, false, false, true, true],
       'local warning skip allows' => [false, true, false, false, true],
       'global warning skip allows' => [true, false, false, false, true],
+      'table row statuses' => [false, false, false, true, false, true],
+      'table overridden row' => [true, false, false, false, false, true],
     ];
   }
 

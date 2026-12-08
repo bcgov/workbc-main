@@ -142,8 +142,10 @@ as used by the log, including on failure. Ordinary form errors remain on the
 input form. Rule errors open a separate results step with no confirmation action
 and no repository option; otherwise confirmation displays the same saved results
 without rerunning the validators, together with the *Update SSoT repo* option. Each dataset groups errors, warnings and successes and reports the
-number of checks applied, including silent successes. Older snapshots show the
-number of recorded results instead because their silent checks were not counted.
+number of checks applied. For table-shaped datasets, each row appears once under
+its most severe result, with an expandable list of its validations (including
+normally silent successes). Older snapshots without row metadata retain their
+flat display; those without check counts show the number of recorded results.
 
 ## Upload forms
 
@@ -550,15 +552,18 @@ filters. The **Valid?** filter prefixes each status with the same icon shown in
 the log: ✅ Valid, ❌ Invalid, ⚠️ Errors overridden, or ❓ Unknown.
 Operations provide a detail page with a linked user, datasheet title, visible
 status explanation, and the saved, collapsible validation list, plus
-resubmission for successful or overridden entries belonging to registered
+resubmission for successful, invalid or overridden entries belonging to registered
 datasheets, whether submitted or not. Historical submitted entries with unknown
-validation status can also be resubmitted. Failed attempts cannot be resubmitted.
+validation status can also be resubmitted. For invalid entries, **Resubmit and
+ignore errors** enables **Ignore validation errors** during revalidation; it does
+not bypass form or file errors.
 Resubmission revalidates the retained file and stops at confirmation, or at
 the results step if validation fails; it creates a new attempt and does not write to SSoT
 until confirmed. It restores the original options where available. The repository
 option is always off outside production and test; there it is on unless the original
 attempt was confirmed with it off. For historical rows, the override option defaults
-to off. The CSRF-protected operation revalidates on the backend
+to off. If manual correction is needed for an invalid entry, the ignore-errors
+checkbox is preselected and can be changed. The CSRF-protected operation revalidates on the backend
 and temporarily stores the results for the confirmation form; no auto-submit
 JavaScript is required. Because the operation is a GET link, prefetching it may
 start validation. If the file is unavailable, or the period or timestamp is

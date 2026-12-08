@@ -332,7 +332,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         ];
       }
       $form['notes']['#default_value'] = $entry->notes;
-      $form['warn_only']['#default_value'] = (bool) $entry->override_errors;
+      $form['warn_only']['#default_value'] = $entry->valid === 'failure' || (bool) $entry->override_errors;
       $form['#cache']['max-age'] = 0;
     }
 
@@ -515,8 +515,14 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $ignore_errors = (bool) $form_state->getValue('warn_only');
         if ($entry['shape'] === 'table') {
           foreach ($datasets[$endpoint]['rows'] as $i => $row) {
+            $row_number = $datasets[$endpoint]['first_row'] + $i;
             $applied = 0;
-            $results = array_merge($results, $this->validateRules($rules, $row, null, $datasets[$endpoint]['first_row'] + $i, $sheet_label, false, $applied, $ignore_errors));
+            $row_results = $this->validateRules($rules, $row, null, $row_number, $sheet_label, false, $applied, $ignore_errors, true);
+            foreach ($row_results as &$row_result) {
+              $row_result['row'] = $row_number;
+            }
+            unset($row_result);
+            array_push($results, ...$row_results);
             $total_applied += $applied;
           }
         }
@@ -524,9 +530,15 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
           $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied, $ignore_errors);
         }
         $snapshot = $form_state->get('validation_snapshot');
+        if ($entry['shape'] === 'table') {
+          $snapshot['table_rows'][$endpoint] = [
+            'first_row' => $datasets[$endpoint]['first_row'],
+            'count' => count($datasets[$endpoint]['rows']),
+          ];
+        }
         $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
           'result' => $result['result'], 'message' => (string) $result['message'],
-        ] + array_intersect_key($result, ['overridden' => true]), $results);
+        ] + array_intersect_key($result, ['overridden' => true, 'row' => true]), $results);
         $snapshot['validation_counts'][$endpoint] = $total_applied;
         $form_state->set('validation_snapshot', $snapshot);
         $errors = array_merge($errors, array_column(array_filter($results, function ($result) {

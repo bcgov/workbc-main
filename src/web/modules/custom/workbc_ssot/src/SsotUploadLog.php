@@ -4,8 +4,6 @@ namespace Drupal\workbc_ssot;
 
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
-use function Laravel\Prompts\number;
-
 /**
  * Shared validation-log presentation.
  */
@@ -15,7 +13,7 @@ class SsotUploadLog {
    * Determines whether an attempt is eligible for resubmission.
    */
   public static function canResubmit(?string $valid, bool $submitted): bool {
-    return in_array($valid, ['success', 'overridden'], TRUE) || ($valid === NULL && $submitted);
+    return in_array($valid, ['success', 'overridden', 'failure'], TRUE) || ($valid === NULL && $submitted);
   }
 
   /**
@@ -24,7 +22,7 @@ class SsotUploadLog {
   public static function validationDetails(array $snapshot): array {
     $build = [
       '#type' => 'container',
-      '#attached' => ['library' => ['workbc_ssot/validation_results']],
+      '#attached' => ['library' => ['workbc_ssot/extra.admin']],
       '#attributes' => ['class' => ['ssot-validation-results']],
       'heading' => ['#type' => 'html_tag', '#tag' => 'h2', '#value' => new TranslatableMarkup('Validation results')],
     ];
@@ -42,13 +40,46 @@ class SsotUploadLog {
     }
     foreach ($snapshot['datasets'] ?? [] as $endpoint => $results) {
       $groups = ['error' => [], 'warning' => [], 'success' => []];
+      $counts_by_status = ['error' => 0, 'warning' => 0];
       foreach ($results as $result) {
-        $groups[$result['result']][] = ['#markup' => $result['message']];
+        if (isset($counts_by_status[$result['result']])) {
+          $counts_by_status[$result['result']]++;
+        }
+      }
+      if (isset($snapshot['table_rows'][$endpoint])) {
+        $table = $snapshot['table_rows'][$endpoint];
+        $rows = [];
+        for ($i = 0; $i < $table['count']; $i++) {
+          $rows[$table['first_row'] + $i] = [];
+        }
+        foreach ($results as $result) {
+          $rows[$result['row']][] = $result;
+        }
+        $icons = ['error' => '❌', 'warning' => '⚠️', 'success' => '✅'];
+        foreach ($rows as $number => $row_results) {
+          $statuses = array_column($row_results, 'result');
+          $status = in_array('error', $statuses, TRUE) ? 'error' : (in_array('warning', $statuses, TRUE) ? 'warning' : 'success');
+          $groups[$status][] = [
+            '#type' => 'details',
+            '#title' => new TranslatableMarkup('@icon Row @row', ['@icon' => $icons[$status], '@row' => $number]),
+            '#attributes' => ['class' => ['ssot-validation-results-row']],
+            'results' => [
+              '#theme' => 'item_list',
+              '#items' => array_map(static fn($result) => ['#markup' => $result['message']], $row_results),
+              '#empty' => new TranslatableMarkup('No validations were applied to this row.'),
+            ],
+          ];
+        }
+      }
+      else {
+        foreach ($results as $result) {
+          $groups[$result['result']][] = ['#markup' => $result['message']];
+        }
       }
       $counts = [
         '@dataset' => $endpoint,
-        '@errors' => number_format(count($groups['error'])),
-        '@warnings' => number_format(count($groups['warning'])),
+        '@errors' => number_format($counts_by_status['error']),
+        '@warnings' => number_format($counts_by_status['warning']),
         '@total' => number_format($snapshot['validation_counts'][$endpoint] ?? count($results)),
       ];
       $title = isset($snapshot['validation_counts'][$endpoint])
@@ -67,11 +98,16 @@ class SsotUploadLog {
             '#title' => new TranslatableMarkup($label),
             '#attributes' => ['class' => ['ssot-validation-results-' . $status]],
             '#open' => $status !== 'success',
-            'results' => [
+          ];
+          if (isset($snapshot['table_rows'][$endpoint])) {
+            $dataset[$status]['rows'] = $groups[$status];
+          }
+          else {
+            $dataset[$status]['results'] = [
               '#theme' => 'item_list',
               '#items' => $groups[$status],
-            ],
-          ];
+            ];
+          }
         }
       }
       $build['datasets'][$endpoint] = $dataset;

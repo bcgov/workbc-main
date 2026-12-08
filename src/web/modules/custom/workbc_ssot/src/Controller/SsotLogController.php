@@ -110,7 +110,7 @@ class SsotLogController extends ControllerBase {
           'time' => date('H:i:s', $entry->file_timestamp),
         ],
         'notes' => $entry->notes,
-        'warn_only' => $entry->override_errors ? 1 : NULL,
+        'warn_only' => $entry->valid === 'failure' || $entry->override_errors ? 1 : NULL,
         'op' => (string) $this->t('Submit'),
       ];
       if ((new $class())->getPeriodGranularity() === 'month') {
