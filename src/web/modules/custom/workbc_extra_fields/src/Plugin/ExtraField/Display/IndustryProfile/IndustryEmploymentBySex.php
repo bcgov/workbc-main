@@ -57,17 +57,6 @@ class IndustryEmploymentBySex extends ExtraFieldDisplayFormattedBase {
           '#title' => $this->t('Employment by Sex'),
           '#data' => $data,
         ],
-        'series_tooltip' => [
-          '#type' => 'chart_data',
-          '#title' => ['role' => 'tooltip'],
-          '#data' => array_map(function($v, $l) {
-            $options = array(
-              'decimals' => 1,
-              'suffix' => "%",
-            );
-            return $l . ' ' . ssotFormatNumber($v, $options);
-          }, $data, $labels),
-        ],
         'xaxis' => [
           '#type' => 'chart_xaxis',
           '#labels' => $labels,
