@@ -19,6 +19,10 @@ trait EngineAccess {
     return SsotUploadTestBase::regions();
   }
 
+  protected function loadNocs(): array {
+    return SsotUploadTestBase::nocs();
+  }
+
   protected function loadSkills(): array {
     return SsotUploadTestBase::skills();
   }

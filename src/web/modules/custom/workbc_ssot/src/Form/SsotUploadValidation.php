@@ -159,11 +159,47 @@ trait SsotUploadValidation {
     return ssotRegions();
   }
 
+  /**
+   * NOC codes listed by the SSoT nocs_nocs endpoint. Overridable for tests.
+   */
+  protected function loadNocs(): array {
+    return array_column(querySSoT('nocs_nocs?select=noc_2021') ?? [], 'noc_2021');
+  }
+
+  /**
+   * NOC code as written to the SSoT: text, without the sheet's # prefix.
+   */
+  public function nocCode($value): string {
+    $code = trim((string) $value);
+    return str_starts_with($code, '#') ? substr($code, 1) : $code;
+  }
+
+  /**
+   * Whether a NOC code is listed by the SSoT nocs_nocs endpoint.
+   */
+  protected function validNoc($value): bool {
+    if (is_null($this->noc_codes)) {
+      $codes = $this->loadNocs();
+      // An empty list would report every code as unknown: fail explicitly instead.
+      if (!$codes) {
+        throw new \UnexpectedValueException('The NOC list could not be loaded from the SSoT nocs_nocs endpoint.');
+      }
+      $this->noc_codes = array_fill_keys(array_map('strval', $codes), true);
+    }
+    return isset($this->noc_codes[$this->nocCode($value)]);
+  }
+
   private ?array $industry_keys = null;
   private ?array $region_keys = null;
+  private ?array $noc_codes = null;
   private ?array $skill_names = null;
   private ?array $interest_names = null;
   private ?array $teer_values = null;
+
+  /**
+   * Accepted similarity levels, in lowercase (matched ignoring case).
+   */
+  protected array $similarity_values = ['high', 'medium'];
 
   /**
    * TEER categories. Overridable for tests.
@@ -198,7 +234,8 @@ trait SsotUploadValidation {
 
 
   /**
-   * Check a value (skill, occupational interest or TEER) against its known values.
+   * Check a value (skill, occupational interest, TEER or similarity) against
+   * its known values.
    *
    * Returns TRUE when the value is known, FALSE when it is not, or NULL for an
    * unsupported type. Subclasses may override to provide extra string types.
@@ -211,8 +248,14 @@ trait SsotUploadValidation {
         return $this->validInterests($value);
       case 'teer':
         return $this->validTeer($value);
+      case 'similarity':
+        return $this->validSimilarity($value);
     }
     return null;
+  }
+
+  protected function validSimilarity($value): bool {
+    return in_array(strtolower(trim((string) $value)), $this->similarity_values, true);
   }
 
   protected function validTeer($value): bool {
@@ -401,13 +444,23 @@ trait SsotUploadValidation {
         $success = true;
 
         // NOC codes are text identifiers: they skip the numeric checks and only
-        // a blank is reported.
+        // a blank or a code unknown to the SSoT is reported.
         if ($type === 'noc') {
           if (is_null($value) || ltrim(trim((string) $value), '#') === '') {
             array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [
               '@icon' => $icons[$result],
               '@cell' => $cell,
               '@key' => $key,
+              '@explanation' => $this->t($this->descriptions[$type]),
+              '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
+            ])]);
+          }
+          elseif (!$this->validNoc($value)) {
+            array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key = @value</strong>) does not conform to: <em>@explanation</em> @suggestion', [
+              '@icon' => $icons[$result],
+              '@cell' => $cell,
+              '@key' => $key,
+              '@value' => $value,
               '@explanation' => $this->t($this->descriptions[$type]),
               '@suggestion' => $this->t('Please @action the value.', ['@action' => $actions[$result]]),
             ])]);
@@ -464,7 +517,7 @@ trait SsotUploadValidation {
           continue;
         }
 
-        $is_lookup = in_array($type, ['skill', 'interest', 'teer']);
+        $is_lookup = in_array($type, ['skill', 'interest', 'teer', 'similarity']);
         if ($is_lookup) {
           if (is_null($value) || trim((string) $value) === '') {
             array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [

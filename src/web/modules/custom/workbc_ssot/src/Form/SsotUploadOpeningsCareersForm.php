@@ -32,7 +32,7 @@ class SsotUploadOpeningsCareersForm extends SsotUploadFormBase {
       'fields' => [
         'noc' => ['type' => 'noc'],
         'description' => [],
-        'industry_1_name' => ['type' => 'industry', 'validators' => ['blank_if' => ['callback' => 'validateBlankIfNull']]],
+        'industry_1_name' => ['type' => 'industry'],
         'industry_1_percent' => [],
         'industry_1_openings' => ['type' => 'abs'],
         'industry_2_name' => ['type' => 'industry', 'validators' => ['blank_if' => ['callback' => 'validateBlankIfNull']]],

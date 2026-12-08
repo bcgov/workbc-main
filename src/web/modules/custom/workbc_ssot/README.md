@@ -350,10 +350,14 @@ cell produces a **success** entry so the confirmation screen can list what was c
 | `skill` | a term name in the `skills` vocabulary, ignoring case |
 | `interest` | comma-separated term names in the `occupational_interests` vocabulary, ignoring case |
 | `teer` | a TEER category listed by `ssotTEERValues()` (0–5) |
+| `similarity` | `high` or `medium`, ignoring case |
+| `noc` | a `noc_2021` code listed by the SSoT `nocs_nocs` endpoint, after removing a leading `#` |
 
 A blank/non-numeric value for a numeric type is a **warning** ("will be shown as Not
 available"). A blank or unknown lookup value is an **error** (it is the primary key)
-unless its type is listed in the field's `warn_only`.
+unless its type is listed in the field's `warn_only`. A known `noc` reports nothing;
+if the `nocs_nocs` list cannot be loaded, the dataset fails validation as a whole
+instead of reporting every code as unknown.
 
 ### Inter-cell rules
 
@@ -608,7 +612,7 @@ manually.
 | Test class | What it covers |
 |---|---|
 | `SsotUploadAccessTest` | upload permission isolation, administrator access, landing page and route declarations |
-| `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER string rules |
+| `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER/similarity string rules, NOC codes checked against the SSoT list |
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
 | `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |
@@ -616,7 +620,7 @@ manually.
 
 Fixtures are the real published workbooks and the migrator's `load/*.csv` output copied
 from `workbc-ssot/migration`. Lookups are fed from `tests/fixtures/industries.csv` and
-static region, skill, interest and TEER lists via the `EngineAccess` test trait, which also
+static region, NOC, skill, interest and TEER lists via the `EngineAccess` test trait, which also
 exposes the protected engine methods on `Test*Form` doubles.
 
 The module ships its own [`phpunit.xml.dist`](./phpunit.xml.dist) (bootstrapped from

@@ -65,6 +65,13 @@ abstract class SsotUploadTestBase extends UnitTestCase {
   }
 
   /**
+   * NOC codes, a subset of the SSoT nocs_nocs endpoint.
+   */
+  public static function nocs(): array {
+    return ['00018', '10010', '10011', '21231'];
+  }
+
+  /**
    * Skill names, a subset of the skills vocabulary.
    */
   public static function skills(): array {

@@ -36,7 +36,7 @@ class SsotUploadCareerTransitionOpportunitiesForm extends SsotUploadFormBase {
         'option_title' => [],
         'option_teer' => [],
         'distance' => ['type' => 'num'],
-        'similarity' => [],
+        'similarity' => ['type' => 'similarity'],
       ],
     ],
   ];

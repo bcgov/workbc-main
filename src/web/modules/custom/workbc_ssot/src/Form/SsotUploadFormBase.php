@@ -111,7 +111,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     'skill' => 'A known SSoT skill name.',
     'interest' => 'A comma-separated list of known occupational interests.',
     'teer' => 'A known TEER category (0-5).',
-    'noc' => 'A NOC code (a leading # is removed).',
+    'similarity' => 'A similarity level (high or medium).',
+    'noc' => 'A known SSoT NOC code (a leading # is removed).',
   ];
 
   // Runtime state restored from form state on the confirmation step.
@@ -1057,10 +1058,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         elseif ($type === 'noc') {
           // NOC codes stay text so leading zeros survive; drop the sheet's # prefix.
           if (!is_null($value)) {
-            $value = (string) $value;
-            if (str_starts_with($value, '#')) {
-              $value = substr($value, 1);
-            }
+            $value = $this->nocCode($value);
           }
         }
         elseif (!is_null($type) && is_numeric($value)) {

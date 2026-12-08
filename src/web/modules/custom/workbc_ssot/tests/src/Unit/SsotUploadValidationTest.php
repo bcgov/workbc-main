@@ -35,14 +35,14 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
       'noc' => ['cell' => 'A', 'type' => 'noc', 'validators' => ['check' => fn() => ['success' => TRUE]]],
     ];
     $applied = 0;
-    $results = $this->form->validateRules($rules, ['noc' => '12345'], null, 3, 'Data', false, $applied, false, true);
+    $results = $this->form->validateRules($rules, ['noc' => '10010'], null, 3, 'Data', false, $applied, false, true);
 
     $this->assertSame(2, $applied);
     $this->assertSame(['success', 'success'], array_column($results, 'result'));
     $this->assertStringContainsString('Data!A3', static::text($results[0]));
     $this->assertStringContainsString('passed validation check', static::text($results[0]));
     $this->assertStringContainsString('Data!A3', static::text($results[1]));
-    $this->assertSame([], $this->form->validateRules($rules, ['noc' => '12345']));
+    $this->assertSame([], $this->form->validateRules($rules, ['noc' => '10010']));
   }
 
   #[DataProvider('blankIfProvider')]
@@ -237,6 +237,13 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
       ['teer', 6, 'error'],
       ['teer', 2.5, 'error'],
       ['teer', 'TEER 2', 'error'],
+      // similarity: "high" or "medium", ignoring case and surrounding whitespace.
+      ['similarity', 'high', 'success'],
+      ['similarity', 'medium', 'success'],
+      ['similarity', 'High', 'success'],
+      ['similarity', 'MEDIUM', 'success'],
+      ['similarity', 'low', 'error'],
+      ['similarity', null, 'error'],
     ];
   }
 
@@ -350,7 +357,7 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
       ],
     ];
     $applied = NULL;
-    $results = $this->form->validateRules($rules, ['noc' => '12345', 'value' => 3, 'blank' => NULL], NULL, NULL, '', FALSE, $applied);
+    $results = $this->form->validateRules($rules, ['noc' => '10010', 'value' => 3, 'blank' => NULL], NULL, NULL, '', FALSE, $applied);
     $this->assertCount(1, $results);
     $this->assertSame(4, $applied);
   }
@@ -632,10 +639,19 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
   /**
    */
   public function testNocRules(): void {
-    // A code is text: it skips the numeric checks and reports nothing.
-    foreach (['#00018', '00018', 10010] as $noc) {
+    // A known code is text: it skips the numeric checks and reports nothing.
+    foreach (['#00018', '00018', ' #00018 ', 10010] as $noc) {
       $this->assertSame([], $this->kinds(['type' => 'noc'], $noc), (string) $noc);
     }
+
+    // A code the SSoT does not list is an error, including one that lost its
+    // leading zeros or kept part of its prefix.
+    foreach (['99999', '#99999', 18, '##00018', '1001'] as $unknown) {
+      $this->assertSame(['error'], $this->kinds(['type' => 'noc'], $unknown), (string) $unknown);
+    }
+    $results = $this->form->validateRules(['noc' => ['cell' => 'A', 'type' => 'noc']], ['noc' => '#99999'], null, 5, 'Provincial Outlook');
+    $this->assertStringContainsString('Provincial Outlook!A5 (noc = #99999) does not conform to: A known SSoT NOC code', static::text($results[0]));
+    $this->assertSame(['warning'], $this->kinds(['type' => 'noc', 'warn_only' => ['noc']], '99999'));
 
     // A blank code, or a lone # prefix, is an error.
     foreach ([null, '', '#'] as $blank) {
@@ -646,6 +662,20 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
 
     // The blank error can be downgraded with warn_only.
     $this->assertSame(['warning'], $this->kinds(['type' => 'noc', 'warn_only' => ['noc']], null));
+  }
+
+  public function testNocRulesFailExplicitlyWithoutTheSsotList(): void {
+    $form = new class extends TestGenericForm {
+
+      protected function loadNocs(): array {
+        return [];
+      }
+
+    };
+    $form->setStringTranslation($this->getStringTranslationStub());
+    $this->expectException(\UnexpectedValueException::class);
+    $this->expectExceptionMessage('nocs_nocs');
+    $form->validateRules(['noc' => ['cell' => 'A', 'type' => 'noc']], ['noc' => '00018']);
   }
 
 }
