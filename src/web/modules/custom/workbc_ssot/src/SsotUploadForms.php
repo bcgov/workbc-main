@@ -11,6 +11,7 @@ use Drupal\workbc_ssot\Form\SsotUploadLabourForceSurveyForm;
 use Drupal\workbc_ssot\Form\SsotUploadOpeningsIndustryForm;
 use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
 use Drupal\workbc_ssot\Form\SsotUploadOpeningsCareersForm;
+use Drupal\workbc_ssot\Form\SsotUploadRegionalProfileForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Symfony\Component\Routing\Route;
 
@@ -51,6 +52,10 @@ class SsotUploadForms {
     SsotUploadOpeningsIndustryForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Top 10 Careers by Aggregate Industry.',
       'weight' => 70,
+    ],
+    SsotUploadRegionalProfileForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Regional Profile.',
+      'weight' => 80,
     ],
   ];
 
