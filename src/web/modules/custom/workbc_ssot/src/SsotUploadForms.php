@@ -46,7 +46,7 @@ class SsotUploadForms {
       'weight' => 30,
     ],
     SsotUploadOpeningsCareersForm::class => [
-      'description' => 'Upload a new datasheet to the SSoT Job Openings by Industry LMO.',
+      'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Job Openings by Industry LMO.',
       'weight' => 20,
     ],
     SsotUploadOpeningsIndustryForm::class => [
@@ -54,8 +54,8 @@ class SsotUploadForms {
       'weight' => 70,
     ],
     SsotUploadRegionalProfileForm::class => [
-      'description' => 'Upload a new datasheet to the SSoT Regional Profile.',
-      'weight' => 80,
+      'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Regional Profile.',
+      'weight' => 25,
     ],
   ];
 
