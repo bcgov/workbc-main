@@ -12,7 +12,7 @@ namespace Drupal\workbc_ssot\Form;
  */
 class SsotUploadSkillsCareerProfileForm extends SsotUploadFormBase {
 
-  protected static string $id = 'Skills';
+  protected static string $id = 'skills';
   protected static string $title = 'Skills Data for Career Profiles';
 
 

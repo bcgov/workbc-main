@@ -13,6 +13,7 @@ use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
 use Drupal\workbc_ssot\Form\SsotUploadOpeningsCareersForm;
 use Drupal\workbc_ssot\Form\SsotUploadRegionalProfileForm;
 use Drupal\workbc_ssot\Form\SsotUploadSkillsCareerProfileForm;
+use Drupal\workbc_ssot\Form\SsotUploadWagesForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Symfony\Component\Routing\Route;
 
@@ -61,6 +62,10 @@ class SsotUploadForms {
     SsotUploadSkillsCareerProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Skills Data for Career Profiles.',
       'weight' => 80,
+    ],
+    SsotUploadWagesForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Wages Data.',
+      'weight' => 90,
     ],
   ];
 

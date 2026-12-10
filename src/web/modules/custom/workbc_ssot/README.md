@@ -63,6 +63,7 @@ Routes:
 | `workbc_ssot.openings_industry` | `/admin/config/workbc/ssot/openings-industry` | `SsotUploadOpeningsIndustryForm` |
 | `workbc_ssot.regional_profile` | `/admin/config/workbc/ssot/regional-profile` | `SsotUploadRegionalProfileForm` |
 | `workbc_ssot.skills` | `/admin/config/workbc/ssot/skills` | `SsotUploadSkillsCareerProfileForm` |
+| `workbc_ssot.wages` | `/admin/config/workbc/ssot/wages` | `SsotUploadWagesForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary
