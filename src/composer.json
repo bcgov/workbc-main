@@ -252,6 +252,9 @@
                 "Fix <detail> aria-expanded": "patches/drupal/core/details-aria-open.patch",
                 "Media library pagination failure": "patches/drupal/core/drupal-medialibrary-pagination-fails-3592366.patch"
             },
+            "drupal/admin_toolbar": {
+                "Keep sub-menus within the viewport": "patches/drupal/admin_toolbar/admin_toolbar-scrolling-menus-2917168-72-3.8.0.patch"
+            },
             "drupal/backup_migrate": {
                 "PostgreSQL support": "patches/drupal/backup_migrate/0003-postgresql-support.patch",
                 "Directory restore": "patches/drupal/backup_migrate/backup-migrate-restore-public-files-3245802-4.patch"
