@@ -202,6 +202,16 @@ trait SsotUploadValidation {
   protected array $similarity_values = ['high', 'medium'];
 
   /**
+   * Accepted importance levels, in lowercase (matched ignoring case).
+   */
+  protected array $importance_values = ['not required', 'less important', 'important', 'very important', 'extremely important'];
+
+  /**
+   * Accepted proficiency levels, in lowercase (matched ignoring case).
+   */
+  protected array $proficiency_values = ['not required', 'basic proficiency', 'medium proficiency', 'high proficiency'];
+
+  /**
    * TEER categories. Overridable for tests.
    */
   protected function loadTeers(): array {
@@ -234,8 +244,8 @@ trait SsotUploadValidation {
 
 
   /**
-   * Check a value (skill, occupational interest, TEER or similarity) against
-   * its known values.
+   * Check a value (skill, occupational interest, TEER, similarity, importance
+   * or proficiency) against its known values.
    *
    * Returns TRUE when the value is known, FALSE when it is not, or NULL for an
    * unsupported type. Subclasses may override to provide extra string types.
@@ -250,12 +260,24 @@ trait SsotUploadValidation {
         return $this->validTeer($value);
       case 'similarity':
         return $this->validSimilarity($value);
+      case 'importance':
+        return $this->validImportance($value);
+      case 'proficiency':
+        return $this->validProficiency($value);
     }
     return null;
   }
 
   protected function validSimilarity($value): bool {
     return in_array(strtolower(trim((string) $value)), $this->similarity_values, true);
+  }
+
+  protected function validImportance($value): bool {
+    return in_array(strtolower(trim((string) $value)), $this->importance_values, true);
+  }
+
+  protected function validProficiency($value): bool {
+    return in_array(strtolower(trim((string) $value)), $this->proficiency_values, true);
   }
 
   protected function validTeer($value): bool {
@@ -517,7 +539,7 @@ trait SsotUploadValidation {
           continue;
         }
 
-        $is_lookup = in_array($type, ['skill', 'interest', 'teer', 'similarity']);
+        $is_lookup = in_array($type, ['skill', 'interest', 'teer', 'similarity', 'importance', 'proficiency']);
         if ($is_lookup) {
           if (is_null($value) || trim((string) $value) === '') {
             array_push($results, ['result' => $result, 'message' => $this->t('@icon @cell (<strong>@key</strong>) is blank: <em>@explanation</em> @suggestion', [

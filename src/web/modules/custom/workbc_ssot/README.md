@@ -62,6 +62,7 @@ Routes:
 | `workbc_ssot.openings_careers` | `/admin/config/workbc/ssot/upload/openings-careers` | `SsotUploadOpeningsCareersForm` |
 | `workbc_ssot.openings_industry` | `/admin/config/workbc/ssot/openings-industry` | `SsotUploadOpeningsIndustryForm` |
 | `workbc_ssot.regional_profile` | `/admin/config/workbc/ssot/regional-profile` | `SsotUploadRegionalProfileForm` |
+| `workbc_ssot.skills` | `/admin/config/workbc/ssot/skills` | `SsotUploadSkillsCareerProfileForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary
@@ -353,6 +354,8 @@ cell produces a **success** entry so the confirmation screen can list what was c
 | `interest` | comma-separated term names in the `occupational_interests` vocabulary, ignoring case |
 | `teer` | a TEER category listed by `ssotTEERValues()` (0–5) |
 | `similarity` | `high` or `medium`, ignoring case |
+| `importance` | `Not required`, `Less important`, `Important`, `Very Important` or `Extremely Important`, ignoring case |
+| `proficiency` | `Not required`, `Basic proficiency`, `Medium proficiency` or `High proficiency`, ignoring case |
 | `noc` | a `noc_2021` code listed by the SSoT `nocs_nocs` endpoint, after removing a leading `#` |
 
 A blank/non-numeric value for a numeric type is a **warning** ("will be shown as Not
@@ -614,7 +617,7 @@ manually.
 | Test class | What it covers |
 |---|---|
 | `SsotUploadAccessTest` | upload permission isolation, administrator access, landing page and route declarations |
-| `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER/similarity string rules, NOC codes checked against the SSoT list |
+| `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER/similarity/importance/proficiency string rules, NOC codes checked against the SSoT list |
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
 | `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |

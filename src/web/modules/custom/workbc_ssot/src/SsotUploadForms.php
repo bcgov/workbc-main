@@ -12,6 +12,7 @@ use Drupal\workbc_ssot\Form\SsotUploadOpeningsIndustryForm;
 use Drupal\workbc_ssot\Form\SsotUploadLmmuForm;
 use Drupal\workbc_ssot\Form\SsotUploadOpeningsCareersForm;
 use Drupal\workbc_ssot\Form\SsotUploadRegionalProfileForm;
+use Drupal\workbc_ssot\Form\SsotUploadSkillsCareerProfileForm;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Symfony\Component\Routing\Route;
 
@@ -56,6 +57,10 @@ class SsotUploadForms {
     SsotUploadRegionalProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Labour Market Outlook: Regional Profile.',
       'weight' => 25,
+    ],
+    SsotUploadSkillsCareerProfileForm::class => [
+      'description' => 'Upload a new datasheet to the SSoT Skills Data for Career Profiles.',
+      'weight' => 80,
     ],
   ];
 

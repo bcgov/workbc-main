@@ -244,6 +244,20 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
       ['similarity', 'MEDIUM', 'success'],
       ['similarity', 'low', 'error'],
       ['similarity', null, 'error'],
+      // importance: a known importance level, ignoring case and surrounding whitespace.
+      ['importance', 'Not required', 'success'],
+      ['importance', 'Extremely Important', 'success'],
+      ['importance', ' very important ', 'success'],
+      ['importance', 'Somewhat important', 'error'],
+      ['importance', 3, 'error'],
+      ['importance', null, 'error'],
+      // proficiency: a known proficiency level, ignoring case and surrounding whitespace.
+      ['proficiency', 'Not required', 'success'],
+      ['proficiency', 'High proficiency', 'success'],
+      ['proficiency', ' basic PROFICIENCY ', 'success'],
+      ['proficiency', 'High', 'error'],
+      ['proficiency', 'Very Important', 'error'],
+      ['proficiency', null, 'error'],
     ];
   }
 

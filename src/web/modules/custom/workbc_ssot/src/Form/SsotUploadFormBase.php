@@ -112,6 +112,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     'interest' => 'A comma-separated list of known occupational interests.',
     'teer' => 'A known TEER category (0-5).',
     'similarity' => 'A similarity level (high or medium).',
+    'importance' => 'An importance level (Not required, Less important, Important, Very Important or Extremely Important).',
+    'proficiency' => 'A proficiency level (Not required, Basic proficiency, Medium proficiency or High proficiency).',
     'noc' => 'A known SSoT NOC code (a leading # is removed).',
   ];
 
