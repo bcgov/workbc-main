@@ -1,0 +1,130 @@
+Keep the admin toolbar sub-menus within the viewport.
+
+Adapted for admin_toolbar 3.8.0 from comment #72 of
+https://www.drupal.org/project/admin_toolbar/issues/2917168
+(admin_toolbar-scrolling-menus-2917168-72.patch).
+
+Differences from the original patch:
+- The JavaScript is rewritten for the 3.8.0 behavior and reacts to the
+  'hover-intent' class instead of mouseenter, so it also covers keyboard focus.
+- Nested sub-menus are moved up when they extend below the viewport and scroll
+  when they are taller than it; the original only limited the first level.
+- The scrollbar is thin instead of hidden, and right-to-left is preserved.
+
+--- a/css/admin.toolbar.css
++++ b/css/admin.toolbar.css
+@@ -137,3 +137,25 @@
+ [dir="rtl"] .toolbar-tray-horizontal li.hover-intent ul li {
+   float: none;
+ }
++
++/* Keep the sub-menus within the viewport (#2917168). */
++
++/* First level: scroll when the menu is taller than the space below the
++   toolbar, whose height is provided by the core displace library. */
++.toolbar-tray-horizontal .toolbar-menu-administration > .toolbar-menu > .menu-item--expanded.hover-intent > .toolbar-menu {
++  overflow-x: clip;
++  overflow-y: auto;
++  max-height: calc(100vh - var(--drupal-displace-offset-top, 15vh));
++  scrollbar-width: thin;
++}
++
++/* Nested levels: a fixed position lets the sub-menus escape their scrollable
++   parent menu. Their top offset and maximum height are set in
++   admin_toolbar.js. */
++.toolbar-tray-horizontal .toolbar-menu-administration > .toolbar-menu > .menu-item--expanded.hover-intent > .toolbar-menu .toolbar-menu {
++  position: fixed;
++  overflow-x: clip;
++  overflow-y: auto;
++  background: #fff;
++  scrollbar-width: thin;
++}
+--- a/js/admin_toolbar.js
++++ b/js/admin_toolbar.js
+@@ -23,6 +23,7 @@
+    *   the Admin Toolbar:
+    *  - Remove the title attribute from menu links to avoid tooltip conflicts.
+    *  - Add a very basic keyboard navigation to the toolbar menu.
++   *  - Keep the nested sub-menus within the viewport.
+    */
+   Drupal.behaviors.adminToolbar = {
+     attach: (context) => {
+@@ -66,6 +67,78 @@
+         $('.toolbar-tab > a', element).on('focusin', () => {
+           $('li.menu-item--expanded', element).removeClass('hover-intent');
+         });
++
++        // Keep the nested sub-menus within the viewport (#2917168): they have
++        // a fixed position to escape their scrollable parent menu, so they are
++        // aligned with their parent menu item here, moved up when they extend
++        // below the viewport and made scrollable when they are taller than the
++        // available height. Sub-menus are displayed by adding the class
++        // 'hover-intent' to their parent menu item, whether on hover or on
++        // focus, so they are positioned when classes change in the tray.
++        const menu = element.querySelector('.toolbar-menu-administration');
++        const tray = menu ? menu.closest('.toolbar-tray') : null;
++        if (tray) {
++          const positionedSubmenus = new Set();
++          const positionSubmenus = () => {
++            // Parent sub-menus come first, in document order, so each one is
++            // positioned before its children.
++            const openSubmenus = tray.classList.contains(
++              'toolbar-tray-horizontal',
++            )
++              ? Array.from(
++                  menu.querySelectorAll(
++                    '.toolbar-menu .toolbar-menu > .menu-item--expanded.hover-intent > .toolbar-menu',
++                  ),
++                )
++              : [];
++            positionedSubmenus.forEach((submenu) => {
++              if (!openSubmenus.includes(submenu)) {
++                submenu.style.top = '';
++                submenu.style.maxHeight = '';
++                positionedSubmenus.delete(submenu);
++              }
++            });
++            const viewportHeight = document.documentElement.clientHeight;
++            const minTop = tray.getBoundingClientRect().bottom;
++            openSubmenus.forEach((submenu) => {
++              const link = submenu.previousElementSibling;
++              if (!link) {
++                return;
++              }
++              // By default, a sub-menu is displayed below the link of its
++              // parent menu item, then moved by its top margin.
++              const marginTop =
++                parseFloat(getComputedStyle(submenu).marginTop) || 0;
++              let top = link.getBoundingClientRect().bottom + marginTop;
++              // The maximum height of the sub-menu is not reset to measure its
++              // full height, since that would lose its scroll position.
++              const height =
++                submenu.scrollHeight +
++                submenu.offsetHeight -
++                submenu.clientHeight;
++              const overflows = top + height > viewportHeight;
++              if (overflows) {
++                top = Math.max(minTop, viewportHeight - height);
++              }
++              // The top offset positions the margin edge of the sub-menu.
++              submenu.style.top = `${top - marginTop}px`;
++              submenu.style.maxHeight = overflows
++                ? `${viewportHeight - top}px`
++                : '';
++              positionedSubmenus.add(submenu);
++            });
++          };
++          new MutationObserver(positionSubmenus).observe(tray, {
++            attributes: true,
++            attributeFilter: ['class'],
++            subtree: true,
++          });
++          // Scroll events do not bubble: capture them from the sub-menus.
++          menu.addEventListener('scroll', positionSubmenus, {
++            capture: true,
++            passive: true,
++          });
++        }
+       });
+     },
+   };
