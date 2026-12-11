@@ -179,14 +179,19 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
           ['row' => 4, 'result' => 'warning', 'message' => 'Warning'],
           ['row' => 5, 'result' => 'warning', 'message' => 'Review'],
           ['row' => 5, 'result' => 'error', 'message' => 'Error'],
+          ['result' => 'error', 'message' => '❌ <strong>noc</strong>: <em>Missing NOCs.</em> Add them.', 'scope' => 'aggregate'],
         ]],
         'table_rows' => ['example' => ['first_row' => 3, 'count' => 4]],
-        'validation_counts' => ['example' => 4],
+        'validation_counts' => ['example' => 5],
       ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
     ])->execute();
 
     $this->drupalGet('/admin/config/workbc/ssot/log/' . $id);
     $this->assertSession()->statusCodeEquals(200);
+    $aggregate = '//details[contains(@class, "ssot-validation-results-error")]//details[contains(@class, "ssot-validation-results-aggregate")]';
+    $this->assertSession()->elementExists('xpath', $aggregate . '/summary[contains(., "Aggregate validation")]');
+    $this->assertSession()->elementExists('xpath', $aggregate . '//li[strong[text()="noc"] and em[text()="Missing NOCs."] and contains(., "Add them.")]');
+    $this->assertSession()->elementExists('xpath', $aggregate . '/following::details[contains(@class, "ssot-validation-results-row")]');
     foreach (['success' => '✅ Row 3', 'warning' => '⚠️ Row 4', 'error' => '❌ Row 5'] as $status => $title) {
       $this->assertSession()->elementExists('xpath', '//details[contains(@class, "ssot-validation-results-' . $status . '")]//details[contains(@class, "ssot-validation-results-row")]/summary[contains(., "' . $title . '")]');
     }

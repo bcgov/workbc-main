@@ -45,4 +45,34 @@ class SsotUploadLogTest extends SsotUploadTestBase {
     $this->assertSame('Old success', $dataset['success']['results']['#items'][0]['#markup']);
   }
 
+  public function testRecordAggregateResultsAreSeparate(): void {
+    $dataset = SsotUploadLog::validationDetails([
+      'datasets' => ['example' => [
+        ['result' => 'warning', 'message' => 'Row warning'],
+        ['result' => 'success', 'message' => 'Aggregate success', 'scope' => 'aggregate'],
+        ['result' => 'warning', 'message' => 'Aggregate warning', 'scope' => 'aggregate'],
+        ['result' => 'error', 'message' => 'Aggregate error', 'scope' => 'aggregate'],
+      ]],
+    ])['datasets']['example'];
+
+    $this->assertSame('Row warning', $dataset['warning']['results']['#items'][0]['#markup']);
+    foreach (['error', 'warning', 'success'] as $status) {
+      $aggregate = $dataset[$status]['aggregate'];
+      $this->assertSame('details', $aggregate['#type']);
+      $this->assertSame('Aggregate validation', (string) $aggregate['#title']);
+      $this->assertSame('Aggregate ' . $status, $aggregate['results']['#items'][0]['#markup']);
+    }
+    $this->assertSame('aggregate', array_values(array_filter(array_keys($dataset['warning']), static fn($key) => $key[0] !== '#'))[0]);
+  }
+
+  public function testSuccessfulAggregateSectionStartsClosed(): void {
+    $dataset = SsotUploadLog::validationDetails([
+      'datasets' => ['example' => [
+        ['result' => 'success', 'message' => 'Passed', 'scope' => 'aggregate'],
+      ]],
+    ])['datasets']['example'];
+
+    $this->assertFalse($dataset['success']['aggregate']['#open']);
+  }
+
 }

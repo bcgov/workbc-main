@@ -40,10 +40,14 @@ class SsotUploadLog {
     }
     foreach ($snapshot['datasets'] ?? [] as $endpoint => $results) {
       $groups = ['error' => [], 'warning' => [], 'success' => []];
+      $aggregate_groups = ['error' => [], 'warning' => [], 'success' => []];
       $counts_by_status = ['error' => 0, 'warning' => 0];
       foreach ($results as $result) {
         if (isset($counts_by_status[$result['result']])) {
           $counts_by_status[$result['result']]++;
+        }
+        if (($result['scope'] ?? null) === 'aggregate') {
+          $aggregate_groups[$result['result']][] = ['#markup' => $result['message']];
         }
       }
       if (isset($snapshot['table_rows'][$endpoint])) {
@@ -53,7 +57,9 @@ class SsotUploadLog {
           $rows[$table['first_row'] + $i] = [];
         }
         foreach ($results as $result) {
-          $rows[$result['row']][] = $result;
+          if (($result['scope'] ?? null) !== 'aggregate' && isset($result['row'])) {
+            $rows[$result['row']][] = $result;
+          }
         }
         $icons = ['error' => '❌', 'warning' => '⚠️', 'success' => '✅'];
         foreach ($rows as $number => $row_results) {
@@ -73,7 +79,9 @@ class SsotUploadLog {
       }
       else {
         foreach ($results as $result) {
-          $groups[$result['result']][] = ['#markup' => $result['message']];
+          if (($result['scope'] ?? null) !== 'aggregate') {
+            $groups[$result['result']][] = ['#markup' => $result['message']];
+          }
         }
       }
       $counts = [
@@ -92,13 +100,25 @@ class SsotUploadLog {
         '#open' => TRUE
       ];
       foreach (['error' => 'Errors', 'warning' => 'Warnings', 'success' => 'Successes'] as $status => $label) {
-        if ($groups[$status]) {
+        if ($groups[$status] || $aggregate_groups[$status]) {
           $dataset[$status] = [
             '#type' => 'details',
             '#title' => new TranslatableMarkup($label),
             '#attributes' => ['class' => ['ssot-validation-results-' . $status]],
             '#open' => $status !== 'success',
           ];
+          if ($aggregate_groups[$status]) {
+            $dataset[$status]['aggregate'] = [
+              '#type' => 'details',
+              '#title' => new TranslatableMarkup('Aggregate validation'),
+              '#attributes' => ['class' => ['ssot-validation-results-aggregate']],
+              '#open' => false,
+              'results' => [
+                '#theme' => 'item_list',
+                '#items' => $aggregate_groups[$status],
+              ],
+            ];
+          }
           if (isset($snapshot['table_rows'][$endpoint])) {
             $dataset[$status]['rows'] = $groups[$status];
           }

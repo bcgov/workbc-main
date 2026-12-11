@@ -521,16 +521,20 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $entry['fields']['synthetic'] = [
       'type' => 'synthetic', 'callback' => 'syntheticTotal',
       'validators' => ['validateLessThanAverage'], 'warn_only' => ['validators'],
+      'aggregate_validators' => ['values' => function ($field, $values) {
+        return ['success' => $field === 'synthetic' && $values === [152.6, null, 252.6]];
+      }],
     ];
     $data = $form->read($form->sheet($this->workbookFixture(), 'Data'), $entry, $form->context(2024));
     $results = $form->validateRules($form->rules($entry), $data['rows'][0], null, 3, 'Data');
     $warnings = static::messages($results, 'warning');
     $this->assertCount(1, $warnings);
     $this->assertStringContainsString('Data!row 3 (synthetic = 152.6)', $warnings[0]);
+    $this->assertSame(['success'], array_column($form->aggregate($form->rules($entry), $data['rows']), 'result'));
   }
 
   #[DataProvider('customValidationFormProvider')]
-  public function testCustomValidationHonorsGlobalAndLocalWarnings(bool $global_warning, bool $local_warning, bool $invalid, bool $blocked, bool $skip = false, bool $table = false): void {
+  public function testCustomValidationHonorsGlobalAndLocalWarnings(bool $global_warning, bool $local_warning, bool $invalid, bool $blocked, bool $skip = false, bool $table = false, bool $aggregate = false): void {
     $path = tempnam(sys_get_temp_dir(), 'ssot-validator-');
     IOFactory::createWriter($this->workbookFixture(), 'Xlsx')->save($path);
     $state = new FormState();
@@ -591,9 +595,17 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
         ]],
       ];
       if ($table) {
+        $aggregate_calls = [];
         $entry = $this->tableEntry(['fields' => [
           'region' => ['type' => 'ignore'],
-          'num' => ['type' => 'pct', 'validators' => ['check' => fn() => ['success' => TRUE]]],
+          'num' => [
+            'type' => $aggregate ? 'abs' : 'pct', 'validators' => ['check' => fn() => ['success' => TRUE]],
+            'aggregate_validators' => $aggregate ? ['coverage' => function ($field, $values) use (&$aggregate_calls, $invalid) {
+              $aggregate_calls[] = [$field, $values];
+              return ['success' => $invalid ? 'bad' : false, 'explanation' => 'Coverage failure'];
+            }] : [],
+            'warn_only' => $local_warning ? ['coverage'] : [],
+          ],
           'pct' => ['type' => 'ignore'],
           'avg' => ['type' => 'ignore'],
         ], 'fill_down' => []]);
@@ -606,18 +618,38 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       $form_array = [];
       $form->validateForm($form_array, $state);
       if ($table) {
+        if ($aggregate && $invalid) {
+          $this->assertArrayHasKey('source_file', $state->getErrors());
+          $this->assertSame('failure', $saved['valid']);
+          $this->assertSame([['num', [100, null, 200]]], $aggregate_calls);
+          return;
+        }
         $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
         $this->assertSame(['first_row' => 3, 'count' => 3], $snapshot['table_rows']['example']);
         $this->assertSame([3, 3, 4, 4, 5, 5], array_column($snapshot['datasets']['example'], 'row'));
-        $this->assertSame(6, $snapshot['validation_counts']['example']);
-        $this->assertSame($global_warning ? 'overridden' : 'failure', $saved['valid']);
+        $this->assertSame($aggregate ? 7 : 6, $snapshot['validation_counts']['example']);
+        $this->assertSame($aggregate && $local_warning ? 'success' : ($global_warning ? 'overridden' : 'failure'), $saved['valid']);
+        $this->assertSame($blocked, (bool) $state->get('rule_errors'));
         $display = SsotUploadLog::validationDetails($snapshot)['datasets']['example'];
         $this->assertSame('✅ Row 3', (string) $display['success']['rows'][0]['#title']);
         $this->assertSame('⚠️ Row 4', (string) $display['warning']['rows'][0]['#title']);
-        $status = $global_warning ? 'warning' : 'error';
-        $index = $global_warning ? 1 : 0;
-        $this->assertSame(($global_warning ? '⚠️' : '❌') . ' Row 5', (string) $display[$status]['rows'][$index]['#title']);
-        $this->assertCount(2, $display[$status]['rows'][$index]['results']['#items']);
+        if ($aggregate) {
+          $this->assertSame('✅ Row 5', (string) $display['success']['rows'][1]['#title']);
+          $this->assertSame([['num', [100, null, 200]]], $aggregate_calls);
+          $aggregate_status = $global_warning || $local_warning ? 'warning' : 'error';
+          $result = end($snapshot['datasets']['example']);
+          $this->assertSame($aggregate_status, $result['result']);
+          $this->assertArrayNotHasKey('row', $result);
+          $this->assertSame('aggregate', $result['scope']);
+          $this->assertSame($global_warning && !$local_warning, $result['overridden'] ?? false);
+          $this->assertStringContainsString('Coverage failure', $display[$aggregate_status]['aggregate']['results']['#items'][0]['#markup']);
+        }
+        else {
+          $status = $global_warning ? 'warning' : 'error';
+          $index = $global_warning ? 1 : 0;
+          $this->assertSame(($global_warning ? '⚠️' : '❌') . ' Row 5', (string) $display[$status]['rows'][$index]['#title']);
+          $this->assertCount(2, $display[$status]['rows'][$index]['results']['#items']);
+        }
         return;
       }
       $this->assertSame($invalid, isset($state->getErrors()['source_file']));
@@ -657,6 +689,10 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       'global warning skip allows' => [true, false, false, false, true],
       'table row statuses' => [false, false, false, true, false, true],
       'table overridden row' => [true, false, false, false, false, true],
+      'table aggregate failure' => [false, false, false, true, false, true, true],
+      'table aggregate local warning' => [false, true, false, false, false, true, true],
+      'table aggregate override' => [true, false, false, false, false, true, true],
+      'table invalid aggregate cannot be overridden' => [true, false, true, true, false, true, true],
     ];
   }
 
@@ -764,7 +800,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     /** @var \Drupal\Tests\workbc_ssot\Unit\EngineAccess $form */
     $form = new $class();
     $types = ['abs', 'num', 'pct', 'chg_abs', 'chg_pct', 'industry', 'region', 'synthetic', 'ignore'];
-    $rule_keys = ['cell', 'value', 'type', 'callback', 'validators', 'exceptions', 'same_sign', 'equal', 'sum', 'crosscheck_value', 'crosscheck_change_abs', 'crosscheck_change_pct', 'warn_only'];
+    $rule_keys = ['cell', 'value', 'type', 'callback', 'validators', 'aggregate_validators', 'exceptions', 'same_sign', 'equal', 'sum', 'crosscheck_value', 'crosscheck_change_abs', 'crosscheck_change_pct', 'warn_only'];
 
     $this->assertNotEmpty($form->toc());
     $this->assertContains($form->period()['granularity'], ['year', 'month']);
