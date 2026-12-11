@@ -28,7 +28,12 @@ class SsotUploadCareerProfileForm extends SsotUploadFormBase {
       'range' => 'A4:L515',
       'write' => 'replace',
       'fields' => [
-        'noc' => ['type' => 'noc'],
+        'noc' => [
+          'type' => 'noc',
+          'aggregate_validators' => [
+            'coverage' => 'validateNocCoverage',
+          ],
+        ],
         'description' => [],
         'forecasted_average_employment_growth_rate_first5y' => ['type' => 'chg_pct', 'validators' => ['blank_if' => ['callback' => 'validateBlankIfNull']]],
         'forecasted_average_employment_growth_rate_second5y' => ['type' => 'chg_pct', 'validators' => ['blank_if' => ['callback' => 'validateBlankIfNull']]],

@@ -3,7 +3,9 @@
 }
 
 .ssot-validation-results details.ssot-validation-results-dataset,
-.ssot-validation-results details.ssot-validation-results-form {
+.ssot-validation-results details.ssot-validation-results-form,
+.ssot-validation-results details.ssot-validation-results-row,
+.ssot-validation-results details.ssot-validation-results-aggregate {
   /* Hide the admin theme's focus ring around the summary. */
   --details-summary-shadow-color: transparent;
 }

@@ -3,6 +3,7 @@
 namespace Drupal\Tests\workbc_ssot\Unit;
 
 use Drupal\workbc_ssot\Form\SsotUploadValidation;
+use Drupal\workbc_ssot\Form\SsotUploadCareerProfileForm;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -28,6 +29,84 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
   protected function kinds(array $rule, $value, ?array $crosscheck = null): array {
     $rules = ['f' => ['cell' => 'B2'] + $rule];
     return array_column($this->form->validateRules($rules, ['f' => $value], $crosscheck), 'result');
+  }
+
+  public function testAggregateValidatorsReceiveAllValuesAndOptions(): void {
+    $calls = [];
+    $rules = ['f' => ['aggregate_validators' => [
+      'check' => ['callback' => function ($field, $values, $options) use (&$calls) {
+        $calls[] = [$field, $values, $options];
+        return ['success' => true];
+      }, 'options' => ['limit' => 3]],
+      'second' => function ($field, $values) use (&$calls) {
+        $calls[] = [$field, $values];
+        return ['success' => false, 'explanation' => 'Missing item'];
+      },
+      ['callback' => 'aggregateCount', 'options' => ['count' => 3]],
+    ]]];
+    $results = $this->form->aggregate($rules, [['f' => 'A'], ['f' => null], ['f' => 'A']]);
+    $this->assertSame([
+      ['f', ['A', null, 'A'], ['limit' => 3]],
+      ['f', ['A', null, 'A']],
+    ], $calls);
+    $this->assertSame(['success', 'error', 'success'], array_column($results, 'result'));
+    $this->assertStringContainsString('Missing item', (string) $results[1]['message']);
+  }
+
+  #[DataProvider('aggregateMessageProvider')]
+  public function testAggregateMessageFormatting(array $check, bool $ignore_errors, string $expected): void {
+    $results = $this->form->aggregate(['noc' => [
+      'aggregate_validators' => ['coverage' => fn() => $check],
+    ]], [['noc' => '00018']], $ignore_errors);
+    $this->assertSame($expected, (string) $results[0]['message']);
+  }
+
+  public static function aggregateMessageProvider(): array {
+    return [
+      'error' => [['success' => false, 'explanation' => 'Missing NOCs.', 'suggestion' => 'Add them.'], false, '❌ <strong>noc</strong>: <em>Missing NOCs.</em> Add them.'],
+      'warning' => [['success' => false, 'explanation' => 'Missing NOCs.', 'suggestion' => 'Add them.'], true, '⚠️ <strong>noc</strong>: <em>Missing NOCs.</em> Add them.'],
+      'success with explanation' => [['success' => true, 'explanation' => 'Complete.'], false, '✅ <strong>noc</strong>: <em>Complete.</em>'],
+      'silent success' => [['success' => true], false, '✅ <strong>noc</strong>: passed validation coverage.'],
+      'missing explanation' => [['success' => false], false, '❌ <strong>noc</strong>: <em>No explanation given.</em> Please review the dataset.'],
+      'escaped input' => [['success' => false, 'explanation' => '<script>bad</script>', 'suggestion' => '<b>bad</b>'], false, '❌ <strong>noc</strong>: <em>&lt;script&gt;bad&lt;/script&gt;</em> &lt;b&gt;bad&lt;/b&gt;'],
+    ];
+  }
+
+  #[DataProvider('aggregateWarningProvider')]
+  public function testAggregateWarnings(array $warn_only, bool $ignore_errors, string $expected, bool $overridden): void {
+    $results = $this->form->aggregate(['f' => [
+      'aggregate_validators' => ['coverage' => fn() => ['success' => false]],
+      'warn_only' => $warn_only,
+    ]], [['f' => 1]], $ignore_errors);
+    $this->assertSame($expected, $results[0]['result']);
+    $this->assertSame($overridden, $results[0]['overridden'] ?? false);
+  }
+
+  public static function aggregateWarningProvider(): array {
+    return [
+      'default error' => [[], false, 'error', false],
+      'named warning' => [['coverage'], false, 'warning', false],
+      'all aggregate warnings' => [['aggregate_validators'], false, 'warning', false],
+      'row warnings do not apply' => [['validators'], false, 'error', false],
+      'global override' => [[], true, 'warning', true],
+      'local warning is not overridden' => [['coverage'], true, 'warning', false],
+    ];
+  }
+
+  #[DataProvider('invalidAggregateProvider')]
+  public function testInvalidAggregateValidatorsFailClosed($validator, string $exception): void {
+    $this->expectException($exception);
+    $this->form->aggregate(['f' => ['aggregate_validators' => ['check' => $validator]]], [['f' => 1]], true);
+  }
+
+  public static function invalidAggregateProvider(): array {
+    return [
+      'missing callback' => ['doesNotExist', \LogicException::class],
+      'invalid options' => [['callback' => fn() => [], 'options' => 'bad'], \LogicException::class],
+      'malformed result' => [fn() => ['success' => 'yes'], \UnexpectedValueException::class],
+      'unsupported row action' => [fn() => ['success' => true, 'action' => 'skip'], \UnexpectedValueException::class],
+      'exception' => [function () { throw new \RuntimeException('broken'); }, \UnexpectedValueException::class],
+    ];
   }
 
   public function testTableCanIncludeNormallySilentSuccesses(): void {
@@ -676,6 +755,72 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     $this->expectException(\UnexpectedValueException::class);
     $this->expectExceptionMessage('nocs_nocs');
     $form->validateRules(['noc' => ['cell' => 'A', 'type' => 'noc']], ['noc' => '00018']);
+  }
+
+  public function testCareerProvincialNocCoverageUsesCachedReference(): void {
+    $form = new class extends SsotUploadCareerProfileForm {
+      use EngineAccess;
+
+      public int $loads = 0;
+      public array $reference;
+
+      protected function loadNocs(): array {
+        $this->loads++;
+        return $this->reference;
+      }
+
+    };
+    $form->setStringTranslation($this->getStringTranslationStub());
+    $form->reference = ['00018', '10001', '10002', '10003', '10004'];
+    $toc = $form->toc();
+    $rules = $form->rules($toc['career_provincial']);
+    $this->assertArrayNotHasKey('aggregate_validators', $toc['career_regional']['fields']['noc']);
+
+    $values = $form->reference;
+    $values[0] = ' #00018 ';
+    $values[1] = 10001;
+    $rows = array_map(static fn($value) => ['noc' => $value], $values);
+    foreach ($rows as $row) {
+      $this->assertSame([], $form->validateRules(['noc' => $rules['noc']], $row));
+    }
+    $this->assertSame(['success'], array_column($form->aggregate($rules, $rows), 'result'));
+    $this->assertSame(1, $form->loads);
+
+    // A duplicate, a blank and an unknown code cannot replace missing NOCs.
+    $rows[2]['noc'] = $rows[1]['noc'];
+    $rows[3]['noc'] = null;
+    $rows[4]['noc'] = '##10004';
+    $results = $form->aggregate($rules, $rows);
+    $this->assertSame(['error'], array_column($results, 'result'));
+    $this->assertStringContainsString('Missing 3 NOC codes: 10002, 10003, 10004.', (string) $results[0]['message']);
+    $this->assertSame(1, $form->loads);
+    $overridden = $form->aggregate($rules, $rows, true);
+    $this->assertSame('warning', $overridden[0]['result']);
+    $this->assertTrue($overridden[0]['overridden']);
+  }
+
+  public function testNocCoverageUsesEntireReferenceRegardlessOfCount(): void {
+    $rules = ['noc' => ['aggregate_validators' => [
+      'validateNocCoverage',
+    ]]];
+    $rows = array_map(static fn($noc) => ['noc' => $noc], static::nocs());
+    $this->assertSame(['success'], array_column($this->form->aggregate($rules, $rows), 'result'));
+    array_pop($rows);
+    $result = $this->form->aggregate($rules, $rows);
+    $this->assertSame('error', $result[0]['result']);
+    $this->assertStringContainsString('21231', (string) $result[0]['message']);
+  }
+
+  public function testNocCoverageRequiresReferenceForBlankDataset(): void {
+    $form = new class extends TestGenericForm {
+      protected function loadNocs(): array {
+        return [];
+      }
+    };
+    $form->setStringTranslation($this->getStringTranslationStub());
+    $this->expectException(\UnexpectedValueException::class);
+    $this->expectExceptionMessage('nocs_nocs');
+    $form->aggregate(['noc' => ['aggregate_validators' => ['validateNocCoverage']]], [['noc' => null]], true);
   }
 
 }

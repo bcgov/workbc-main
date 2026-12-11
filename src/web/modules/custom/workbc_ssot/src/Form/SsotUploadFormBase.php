@@ -44,6 +44,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *     '<field>' => ['value' => '{year}'],                         // literal / interpolated value
  *     '<field>' => ['type' => 'synthetic', 'callback' => 'methodName'], // computed from the completed row
  *     '<field>' => ['type' => 'abs', 'validators' => ['validatorMethod']], // custom row validations
+ *     '<field>' => ['aggregate_validators' => ['validatorMethod']], // dataset-wide field validations
  *     '<placeholder>' => ['type' => 'ignore'],                    // table only: skip one column
  *   ],
  * ]
@@ -530,6 +531,9 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         else {
           $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied, $ignore_errors);
         }
+        $aggregate_results = $this->validateAggregateRules($rules, $datasets[$endpoint]['rows'], $ignore_errors);
+        $total_applied += count($aggregate_results);
+        array_push($results, ...$aggregate_results);
         $snapshot = $form_state->get('validation_snapshot');
         if ($entry['shape'] === 'table') {
           $snapshot['table_rows'][$endpoint] = [
@@ -539,7 +543,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         }
         $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
           'result' => $result['result'], 'message' => (string) $result['message'],
-        ] + array_intersect_key($result, ['overridden' => true, 'row' => true]), $results);
+        ] + array_intersect_key($result, ['overridden' => true, 'row' => true, 'scope' => true]), $results);
         $snapshot['validation_counts'][$endpoint] = $total_applied;
         $form_state->set('validation_snapshot', $snapshot);
         $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
@@ -914,7 +918,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       if (($rule['type'] ?? null) === 'synthetic' &&
         (!isset($rule['callback']) || !is_string($rule['callback']) ||
           !method_exists($this, $rule['callback']) || !is_callable([$this, $rule['callback']]) ||
-          array_diff(array_keys($rule), ['type', 'callback', 'validators', 'warn_only']))) {
+          array_diff(array_keys($rule), ['type', 'callback', 'validators', 'aggregate_validators', 'warn_only']))) {
         throw new \LogicException("Invalid synthetic field definition for $key.");
       }
       if (($rule['type'] ?? null) === 'ignore' &&

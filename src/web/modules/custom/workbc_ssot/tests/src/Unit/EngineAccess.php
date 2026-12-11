@@ -71,6 +71,14 @@ trait EngineAccess {
     return $this->fieldRules($entry);
   }
 
+  public function aggregate(array $rules, array $rows, bool $ignore_errors = false): array {
+    return $this->validateAggregateRules($rules, $rows, $ignore_errors);
+  }
+
+  protected function aggregateCount(string $field, array $values, array $options): array {
+    return ['success' => count($values) === $options['count']];
+  }
+
   public function read(Worksheet $sheet, array $entry, array $context): array {
     return $this->readDataset($sheet, $entry, $context);
   }
@@ -115,6 +123,7 @@ trait EngineAccess {
       else {
         $results = $this->validateRules($rules, $data['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label);
       }
+      $results = array_merge($results, $this->validateAggregateRules($rules, $data['rows']));
       $out[$endpoint] = $data + ['results' => $results, 'payload' => $this->prepareRows($entry, $data['rows'])];
     }
     return $out;

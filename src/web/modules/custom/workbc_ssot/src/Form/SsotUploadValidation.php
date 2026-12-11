@@ -175,9 +175,9 @@ trait SsotUploadValidation {
   }
 
   /**
-   * Whether a NOC code is listed by the SSoT nocs_nocs endpoint.
+   * Return the cached NOC codes listed by the SSoT nocs_nocs endpoint.
    */
-  protected function validNoc($value): bool {
+  protected function nocCodes(): array {
     if (is_null($this->noc_codes)) {
       $codes = $this->loadNocs();
       // An empty list would report every code as unknown: fail explicitly instead.
@@ -186,7 +186,34 @@ trait SsotUploadValidation {
       }
       $this->noc_codes = array_fill_keys(array_map('strval', $codes), true);
     }
-    return isset($this->noc_codes[$this->nocCode($value)]);
+    return $this->noc_codes;
+  }
+
+  /**
+   * Whether a NOC code is listed by the SSoT nocs_nocs endpoint.
+   */
+  protected function validNoc($value): bool {
+    return isset($this->nocCodes()[$this->nocCode($value)]);
+  }
+
+  /**
+   * Require every NOC in the reference list to occur in a dataset field.
+   */
+  protected function validateNocCoverage(string $field, array $values): array {
+    $codes = $this->nocCodes();
+    $present = array_fill_keys(array_map([$this, 'nocCode'], $values), true);
+    $missing = array_keys(array_diff_key($codes, $present));
+    if (!$missing) {
+      return ['success' => true];
+    }
+    return [
+      'success' => false,
+      'explanation' => (string) $this->t('Missing @count NOC codes: @codes.', [
+        '@count' => count($missing),
+        '@codes' => implode(', ', $missing),
+      ]),
+      'suggestion' => (string) $this->t('Please add the missing NOCs to the dataset.'),
+    ];
   }
 
   private ?array $industry_keys = null;
@@ -275,6 +302,101 @@ trait SsotUploadValidation {
   }
 
   /**
+   * Resolve a field's custom validator declarations.
+   */
+  protected function customValidators(string $field, array $rule, string $attribute): array {
+    if (!array_key_exists($attribute, $rule)) {
+      return [];
+    }
+    if (!is_array($rule[$attribute])) {
+      throw new \LogicException("Invalid $attribute for field $field: expected an array.");
+    }
+    $validators = [];
+    foreach ($rule[$attribute] as $name => $validator) {
+      $options = null;
+      if (is_array($validator) && !array_is_list($validator)) {
+        if (!array_key_exists('callback', $validator) ||
+            (array_key_exists('options', $validator) && !is_array($validator['options'])) ||
+            array_diff(array_keys($validator), ['callback', 'options'])) {
+          throw new \LogicException("Invalid validator definition for field $field.");
+        }
+        $options = $validator['options'] ?? [];
+        $validator = $validator['callback'];
+      }
+      $label = is_string($name) ? $name : (is_string($validator) ? $validator : (string) ($name + 1));
+      if ($label === '') {
+        throw new \LogicException("Invalid validator name for field $field.");
+      }
+      $callback = is_string($validator) && is_callable([$this, $validator])
+        ? [$this, $validator] : $validator;
+      if (!is_callable($callback)) {
+        throw new \LogicException("Invalid validator $label for field $field.");
+      }
+      $callback = \Closure::fromCallable($callback);
+      $signature = new \ReflectionFunction($callback);
+      $validators[] = [
+        'name' => $label, 'callback' => $callback, 'options' => $options,
+        'accepts_fields' => $signature->isVariadic() || $signature->getNumberOfParameters() >= 4,
+      ];
+    }
+    return $validators;
+  }
+
+  /**
+   * Validate each configured field across all rows of a dataset.
+   */
+  protected function validateAggregateRules(array $rules, array $rows, bool $ignore_errors = false): array {
+    $results = [];
+    foreach ($rules as $field => $rule) {
+      foreach ($this->customValidators($field, $rule, 'aggregate_validators') as $validator) {
+        $values = array_map(static function (array $row) use ($field) {
+          if (!array_key_exists($field, $row)) {
+            throw new \LogicException("Missing field $field in dataset row.");
+          }
+          return $row[$field];
+        }, $rows);
+        try {
+          $check = ($validator['callback'])($field, $values, $validator['options'] ?? []);
+        }
+        catch (\Throwable $error) {
+          throw new \UnexpectedValueException("Aggregate validator {$validator['name']} failed for field $field: " . $error->getMessage(), 0, $error);
+        }
+        if (!is_array($check) || !isset($check['success']) || !is_bool($check['success']) ||
+            (array_key_exists('explanation', $check) && !is_string($check['explanation'])) ||
+            (array_key_exists('suggestion', $check) && !is_string($check['suggestion'])) ||
+            array_key_exists('action', $check)) {
+          throw new \UnexpectedValueException("Invalid result from aggregate validator {$validator['name']} for field $field.");
+        }
+        $warn_only = $rule['warn_only'] ?? [];
+        $local_warning = in_array('aggregate_validators', $warn_only, true) || in_array($validator['name'], $warn_only, true);
+        $result = $check['success'] ? 'success' : ($local_warning || $ignore_errors ? 'warning' : 'error');
+        $arguments = [
+          '@icon' => ['success' => '✅', 'warning' => '⚠️', 'error' => '❌'][$result],
+          '@field' => $field,
+          '@validator' => $validator['name'],
+          '@explanation' => trim($check['explanation'] ?? '') !== '' ? $check['explanation'] : $this->t('No explanation given.'),
+        ];
+        if ($check['success']) {
+          $message = $this->t('@icon <strong>@field</strong>: passed validation @validator.', $arguments);
+          if (trim($check['explanation'] ?? '') !== '') {
+            $message = $this->t('@icon <strong>@field</strong>: <em>@explanation</em>', $arguments);
+          }
+        }
+        else {
+          $arguments['@suggestion'] = $check['suggestion'] ?? $this->t('Please review the dataset.');
+          $message = $this->t('@icon <strong>@field</strong>: <em>@explanation</em> @suggestion', $arguments);
+        }
+        $results[] = [
+          'result' => $result,
+          'message' => $message,
+          'scope' => 'aggregate',
+        ] + (!$check['success'] && !$local_warning && $ignore_errors ? ['overridden' => true] : []);
+      }
+    }
+    return $results;
+  }
+
+  /**
    * Validate one row of values against a rule set.
    *
    * @param array $rules
@@ -310,38 +432,7 @@ trait SsotUploadValidation {
       if (array_key_exists('blank_if', $rule)) {
         throw new \LogicException("The blank_if rule for field $key has been replaced by the validateBlankIf validator.");
       }
-      if (array_key_exists('validators', $rule)) {
-        if (!is_array($rule['validators'])) {
-          throw new \LogicException("Invalid validators for field $key: expected an array.");
-        }
-        foreach ($rule['validators'] as $name => $validator) {
-          $options = null;
-          if (is_array($validator) && !array_is_list($validator)) {
-            if (!array_key_exists('callback', $validator) ||
-                (array_key_exists('options', $validator) && !is_array($validator['options'])) ||
-                array_diff(array_keys($validator), ['callback', 'options'])) {
-              throw new \LogicException("Invalid validator definition for field $key.");
-            }
-            $options = $validator['options'] ?? [];
-            $validator = $validator['callback'];
-          }
-          $label = is_string($name) ? $name : (is_string($validator) ? $validator : (string) ($name + 1));
-          if ($label === '') {
-            throw new \LogicException("Invalid validator name for field $key.");
-          }
-          $callback = is_string($validator) && is_callable([$this, $validator])
-            ? [$this, $validator] : $validator;
-          if (!is_callable($callback)) {
-            throw new \LogicException("Invalid validator $label for field $key.");
-          }
-          $callback = \Closure::fromCallable($callback);
-          $signature = new \ReflectionFunction($callback);
-          $custom_validators[$key][] = [
-            'name' => $label, 'callback' => $callback, 'options' => $options,
-            'accepts_fields' => $signature->isVariadic() || $signature->getNumberOfParameters() >= 4,
-          ];
-        }
-      }
+      $custom_validators[$key] = $this->customValidators($key, $rule, 'validators');
     }
 
     $icons = [
