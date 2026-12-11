@@ -823,4 +823,20 @@ class SsotUploadValidationTest extends SsotUploadTestBase {
     $form->aggregate(['noc' => ['aggregate_validators' => ['validateNocCoverage']]], [['noc' => null]], true);
   }
 
+  public function testRegionCoverageRequiresEveryReferenceRegion(): void {
+    $rules = ['region' => ['aggregate_validators' => ['validateRegionCoverage']]];
+    $names = array_values(static::regions());
+    $names[3] = ' lower mainland southwest ';
+    $rows = array_map(static fn($name) => ['region' => $name], $names);
+    $this->assertSame(['success'], array_column($this->form->aggregate($rules, $rows), 'result'));
+
+    // A duplicate, a blank and an unknown name cannot replace missing regions.
+    $rows[1]['region'] = $rows[2]['region'];
+    $rows[5]['region'] = null;
+    $rows[7]['region'] = 'Vancouver Coast';
+    $results = $this->form->aggregate($rules, $rows);
+    $this->assertSame(['error'], array_column($results, 'result'));
+    $this->assertStringContainsString('Missing 3 regions: Cariboo, Northeast, Vancouver Island/Coast.', (string) $results[0]['message']);
+  }
+
 }

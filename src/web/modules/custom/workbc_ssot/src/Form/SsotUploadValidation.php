@@ -216,6 +216,25 @@ trait SsotUploadValidation {
     ];
   }
 
+  /**
+   * Require every region in the reference list to occur in a dataset field.
+   */
+  protected function validateRegionCoverage(string $field, array $values): array {
+    $present = array_fill_keys(array_filter(array_map([$this, 'regionKey'], $values)), true);
+    $missing = array_diff_key($this->loadRegions(), $present);
+    if (!$missing) {
+      return ['success' => true];
+    }
+    return [
+      'success' => false,
+      'explanation' => (string) $this->t('Missing @count regions: @regions.', [
+        '@count' => count($missing),
+        '@regions' => implode(', ', $missing),
+      ]),
+      'suggestion' => (string) $this->t('Please add the missing regions to the dataset.'),
+    ];
+  }
+
   private ?array $industry_keys = null;
   private ?array $region_keys = null;
   private ?array $noc_codes = null;

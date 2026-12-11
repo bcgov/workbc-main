@@ -488,6 +488,11 @@ same optional `#` prefix and reports missing codes. The expected set follows
 the reference list, rather than a fixed count. `career_provincial` enables
 this check; `career_regional` does not.
 
+The reusable `validateRegionCoverage` checks that every region from the list
+used by the `region` type, including British Columbia, appears in the field.
+Values are resolved the same way as the `region` type, so accepted spellings
+count, and missing regions are reported by name. No form enables it yet.
+
 The reusable `validateBlankIf` validator requires a cell to be blank when a
 referenced row field equals a value:
 
