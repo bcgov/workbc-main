@@ -58,10 +58,12 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
       'B.C. Labour Market Outlook: Career Profile',
       'B.C. Labour Market Outlook: Industry Profile',
       'B.C. Labour Market Outlook: Job Openings by Industry',
+      'B.C. Labour Market Outlook: Regional Profile',
       'Career Transition Opportunities',
       'High Opportunity Occupations',
       'Labour Force Survey',
       'Labour Market Monthly Update',
+      'Top 10 Careers by Aggregate Industry',
     ], array_values(array_map(static fn(array $link): string => (string) $link['title'], $ordered_upload_links)));
     $forms = [];
     foreach (glob("$path/src/Form/SsotUpload*Form.php") as $file) {
