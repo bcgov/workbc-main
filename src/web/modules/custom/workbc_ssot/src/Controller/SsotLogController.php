@@ -1,0 +1,133 @@
+<?php
+
+namespace Drupal\workbc_ssot\Controller;
+
+use Drupal\Core\Controller\ControllerBase;
+use Drupal\Component\Utility\Crypt;
+use Drupal\Core\Form\FormState;
+use Drupal\Core\Url;
+use Drupal\file\Entity\File;
+use Drupal\user\Entity\User;
+use Drupal\workbc_ssot\Plugin\views\field\SsotValidationStatus;
+use Drupal\workbc_ssot\SsotUploadForms;
+use Drupal\workbc_ssot\SsotUploadLog;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+/**
+ * Displays and resubmits upload log entries.
+ */
+class SsotLogController extends ControllerBase {
+
+  /**
+   * Loads a log entry or returns a 404.
+   */
+  private function entry(int $oid): object {
+    $entry = \Drupal::database()->select('workbc_ssot_log', 'l')
+      ->fields('l')
+      ->condition('oid', $oid)
+      ->execute()->fetchObject();
+    if (!$entry) {
+      throw new NotFoundHttpException();
+    }
+    return $entry;
+  }
+
+  /**
+   * Shows the original entry and its saved validation results.
+   */
+  public function view(int $oid): array {
+    $entry = $this->entry($oid);
+    $file = $entry->file_id ? File::load($entry->file_id) : NULL;
+    $user = User::load($entry->uid);
+    $date_formatter = \Drupal::service('date.formatter');
+    $class = SsotUploadForms::formClass($entry->dataset_name);
+    $period = $entry->dataset_period
+      ? $date_formatter->format($entry->dataset_period, 'custom', $class && (new $class())->getPeriodGranularity() === 'year' ? 'Y' : 'F Y') : '';
+    $rows = [
+      [$this->t('When'), $date_formatter->format($entry->timestamp, 'medium')],
+      [$this->t('Who'), $user ? ['#type' => 'link', '#title' => $user->getDisplayName(), '#url' => $user->toUrl()] : $this->t('Unknown user')],
+      [$this->t('Datasheet'), $class ? $this->t($class::getUploadTitle()) : $entry->dataset_name],
+      [$this->t('Valid?'), SsotValidationStatus::build($entry->valid, TRUE)],
+      [$this->t('Submitted'), $entry->submitted ? $this->t('Yes') : $this->t('No')],
+      [$this->t('Latest'), $entry->latest ? $this->t('Yes') : $this->t('No')],
+      [$this->t('Period'), $period],
+      [$this->t('Notes'), $entry->notes],
+      [$this->t('Spreadsheet'), $file && $file->access('download') ? ['#theme' => 'file_link', '#file' => $file] : $this->t('Unavailable')],
+      [$this->t('Spreadsheet timestamp'), $entry->file_timestamp ? $date_formatter->format($entry->file_timestamp, 'medium') : ''],
+    ];
+    foreach ($rows as &$row) {
+      if (is_array($row[1])) {
+        $row[1] = ['data' => $row[1]];
+      }
+    }
+    unset($row);
+    $build = [
+      '#cache' => ['max-age' => 0],
+      'entry' => ['#type' => 'table', '#rows' => $rows],
+    ];
+    if ($entry->validation_results === NULL) {
+      $build['validation'] = ['#plain_text' => $this->t('Validation results were not recorded for this entry.')];
+    }
+    else {
+      try {
+        $snapshot = json_decode($entry->validation_results, TRUE, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($snapshot) || ($snapshot['version'] ?? NULL) !== 1) {
+          throw new \UnexpectedValueException('Unsupported validation snapshot.');
+        }
+        $build['validation'] = SsotUploadLog::validationDetails($snapshot);
+      }
+      catch (\JsonException | \UnexpectedValueException $e) {
+        \Drupal::logger('workbc')->error('Invalid validation log @id: @error', ['@id' => $oid, '@error' => $e->getMessage()]);
+        $build['validation'] = ['#plain_text' => $this->t('Validation results could not be read. Please refer to the logs.')];
+      }
+    }
+    return $build;
+  }
+
+  /**
+   * Revalidates an attempt and opens its results or confirmation.
+   */
+  public function resubmit(int $oid): RedirectResponse {
+    $entry = $this->entry($oid);
+    $class = SsotUploadForms::formClass($entry->dataset_name);
+    if (!$class || !SsotUploadLog::canResubmit($entry->valid, (bool) $entry->submitted)) {
+      throw new NotFoundHttpException();
+    }
+    $form_state = new FormState();
+    $form_state->setProgrammedBypassAccessCheck(FALSE);
+    $form_state->set('resubmit_entry', $entry);
+    $file = $entry->file_id ? File::load($entry->file_id) : NULL;
+    $file_available = $file && $file->access('download') && is_file($file->getFileUri());
+    $values_available = $entry->dataset_period && $entry->file_timestamp &&
+      (int) date('Y', $entry->dataset_period) <= (int) date('Y') && $entry->file_timestamp <= time();
+    if ($file_available && $values_available) {
+      $values = [
+        'year' => (int) date('Y', $entry->dataset_period),
+        'source_file' => ['fids' => (string) $file->id()],
+        'timestamp' => [
+          'date' => date('Y-m-d', $entry->file_timestamp),
+          'time' => date('H:i:s', $entry->file_timestamp),
+        ],
+        'notes' => $entry->notes,
+        'warn_only' => $entry->valid === 'failure' || $entry->override_errors ? 1 : NULL,
+        'op' => (string) $this->t('Submit'),
+      ];
+      if ((new $class())->getPeriodGranularity() === 'month') {
+        $values['month'] = (int) date('n', $entry->dataset_period);
+      }
+      $form_state->setValues($values);
+      \Drupal::formBuilder()->submitForm($class, $form_state);
+    }
+
+    $key = Crypt::randomBytesBase64();
+    \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->set($key, [
+      'datasheet' => $entry->dataset_name,
+      'storage' => $form_state->get('confirmation') ? $form_state->getStorage() : ['resubmit_entry' => $entry],
+    ]);
+    return new RedirectResponse(Url::fromRoute($class::getUploadRouteName(), [], [
+      'query' => ['resubmit_state' => $key],
+    ])->toString());
+  }
+
+}

@@ -1,3 +1,6 @@
 administer ssot settings:
   title: 'Administer SSoT settings'
   description: 'Users with this permission are able to administer SSoT, including uploading datasheets.'
+
+permission_callbacks:
+  - '\Drupal\workbc_ssot\SsotUploadForms::permissions'
