@@ -29,7 +29,12 @@ class SsotUploadRegionalProfileForm extends SsotUploadFormBase {
       'range' => 'A5:L12',
       'write' => 'replace',
       'fields' => [
-        'region' => ['type' => 'region'],
+        'region' => [
+          'type' => 'region',
+          'aggregate_validators' => [
+            'coverage' => 'validateRegionCoverage',
+          ],
+        ],
         'job_openings_first5y' => ['type' => 'abs'],
         'job_openings_second5y' => ['type' => 'abs'],
         'job_openings_10y' => ['type' => 'abs'],

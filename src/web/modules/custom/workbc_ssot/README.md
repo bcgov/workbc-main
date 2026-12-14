@@ -60,10 +60,9 @@ Routes:
 | `workbc_ssot.career_profile` | `/admin/config/workbc/ssot/upload/career-profile` | `SsotUploadCareerProfileForm` |
 | `workbc_ssot.career_transition_opportunities` | `/admin/config/workbc/ssot/upload/career-transition-opportunities` | `SsotUploadCareerTransitionOpportunitiesForm` |
 | `workbc_ssot.openings_careers` | `/admin/config/workbc/ssot/upload/openings-careers` | `SsotUploadOpeningsCareersForm` |
-| `workbc_ssot.openings_industry` | `/admin/config/workbc/ssot/openings-industry` | `SsotUploadOpeningsIndustryForm` |
-| `workbc_ssot.regional_profile` | `/admin/config/workbc/ssot/regional-profile` | `SsotUploadRegionalProfileForm` |
-| `workbc_ssot.skills` | `/admin/config/workbc/ssot/skills` | `SsotUploadSkillsCareerProfileForm` |
-| `workbc_ssot.wages` | `/admin/config/workbc/ssot/wages` | `SsotUploadWagesForm` |
+| `workbc_ssot.openings_industry` | `/admin/config/workbc/ssot/upload/openings-industry` | `SsotUploadOpeningsIndustryForm` |
+| `workbc_ssot.regional_profile` | `/admin/config/workbc/ssot/upload/regional-profile` | `SsotUploadRegionalProfileForm` |
+| `workbc_ssot.skills` | `/admin/config/workbc/ssot/upload/skills` | `SsotUploadSkillsCareerProfileForm` |
 | `workbc_ssot.refresh` | `/admin/config/workbc/ssot/refresh` | `SsotRefreshForm` (Refresh local version of SSoT datasets) |
 
 The **Configuration > WorkBC > SSoT** menu opens the upload log. Its primary
@@ -149,7 +148,9 @@ without rerunning the validators, together with the *Update SSoT repo* option. E
 number of checks applied. For table-shaped datasets, each row appears once under
 its most severe result, with an expandable list of its validations (including
 normally silent successes). Older snapshots without row metadata retain their
-flat display; those without check counts show the number of recorded results.
+flat display; dataset-wide results appear in expandable *Aggregate validation*
+sections above the row results within their respective severity groups.
+Snapshots without check counts show the number of recorded results.
 
 ## Upload forms
 
@@ -298,7 +299,8 @@ They do not receive other synthetic values, so their order does not affect the
 result. Synthetic fields consume no worksheet columns and are included in the
 prepared API payload. They can optionally declare custom validators.
 
-The rule accepts `type`, `callback`, `validators` and `warn_only`. Missing or inaccessible methods,
+The rule accepts `type`, `callback`, `validators`, `aggregate_validators` and
+`warn_only`. Missing or inaccessible methods,
 additional rule keys, and callback failures stop the upload before confirmation
 or writing, even when validation errors are ignored. Callback failures identify
 the field and table row in the logs. Validate source inputs in callbacks when
@@ -376,6 +378,7 @@ instead of reporting every code as unknown.
 | `'crosscheck_change_abs' => 'other'` | equals `other_now − other_prev` |
 | `'crosscheck_change_pct' => 'other'` | equals `round((now−prev)·100/now, 1)` |
 | `'validators' => ['checkField']` | run custom validation callbacks against the complete row |
+| `'aggregate_validators' => ['checkField']` | run callbacks against all values of the field |
 | `'warn_only' => ['sum', …]` | downgrade the listed rules from error to warning |
 
 Every rule defaults to `error`. In `validateForm()` only errors block submission. When
@@ -395,8 +398,8 @@ complete field-rule map keyed by field name, including derived table columns.
 The third argument is the declared options array, or an empty array when none is
 declared. Field rules are passed as a copy. Existing two- and three-argument
 callbacks continue to receive their original arguments.
-They run during upload validation and again on confirmation, so they should be
-deterministic and free of side effects.
+They run during upload validation, so they should be deterministic and free of
+side effects.
 
 ```php
 'employment' => [
@@ -451,6 +454,47 @@ name or an associative validator key downgrades only that validator. The global
 *Ignore validation errors* option bypasses validation failures as usual.
 Invalid callbacks or options, malformed results, and callback exceptions stop
 the upload even with that option enabled.
+
+### Aggregate field validators
+
+Declare `aggregate_validators` on a field using the same method names, callables,
+and optional `callback`/`options` descriptors as row validators. Each runs once
+after all rows of that dataset have been read and row validation has run. It
+receives the field name, an array of its values in row order, and the options
+array. Values include nulls and duplicates, with read-time normalization,
+fill-down, and synthetic fields applied, but before API payload normalization.
+For a record the array has one value. Ignored fields cannot have validators.
+
+```php
+'noc' => [
+  'type' => 'noc',
+  'aggregate_validators' => [
+    'coverage' => ['callback' => 'checkCoverage', 'options' => []],
+  ],
+  'warn_only' => ['coverage'],
+],
+```
+
+The callback returns `['success' => bool]` with optional string `explanation`
+and `suggestion`. Row-control `action` is not supported. Each invocation counts
+as one validation, including a success without an explanation. Failures block
+submission unless downgraded: `warn_only => ['aggregate_validators']` applies to
+all aggregate validators, while a key or method name applies to that validator.
+Names shared with row validators downgrade both. Global error override records
+overridden aggregate failures as warnings; local warnings are not overrides.
+Invalid declarations or results and callback exceptions stop validation even
+when errors are ignored.
+
+The reusable `validateNocCoverage` checks that every NOC from the same cached
+`nocs_nocs` list used by the `noc` type appears in the field. It removes the
+same optional `#` prefix and reports missing codes. The expected set follows
+the reference list, rather than a fixed count. `career_provincial` enables
+this check; `career_regional` does not.
+
+The reusable `validateRegionCoverage` checks that every region from the list
+used by the `region` type, including British Columbia, appears in the field.
+Values are resolved the same way as the `region` type, so accepted spellings
+count, and missing regions are reported by name. No form enables it yet.
 
 The reusable `validateBlankIf` validator requires a cell to be blank when a
 referenced row field equals a value:

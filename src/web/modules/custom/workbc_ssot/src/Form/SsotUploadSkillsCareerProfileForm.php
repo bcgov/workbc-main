@@ -28,7 +28,12 @@ class SsotUploadSkillsCareerProfileForm extends SsotUploadFormBase {
       'range' => 'A2:G17641',
       'write' => 'replace',
       'fields' => [
-        'noc' => ['type' => 'noc'],
+        'noc' => [
+          'type' => 'noc',
+          'aggregate_validators' => [
+            'coverage' => 'validateNocCoverage',
+          ],
+        ],
         'noc_title' => ['type' => 'ignore'],
         'skills_competencies' => ['type' => 'skill'],
         'importance' => ['type' => 'num'],
