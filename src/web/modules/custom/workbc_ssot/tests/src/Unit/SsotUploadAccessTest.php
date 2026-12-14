@@ -65,6 +65,7 @@ class SsotUploadAccessTest extends SsotUploadTestBase {
       'Labour Market Monthly Update',
       'Top 10 Careers by Aggregate Industry',
       'Skills Data for Career Profiles',
+      'Wage Data',
     ], array_values(array_map(static fn(array $link): string => (string) $link['title'], $ordered_upload_links)));
     $forms = [];
     foreach (glob("$path/src/Form/SsotUpload*Form.php") as $file) {
