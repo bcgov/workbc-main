@@ -6,7 +6,7 @@ dependencies:
     - workbc_custom
   theme:
     - workbc
-id: workbc_social_sharing_bar
+id: workbc_workbcsocialsharingbar
 theme: workbc
 region: hidden
 weight: 0
