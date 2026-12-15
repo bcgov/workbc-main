@@ -91,8 +91,8 @@
             return;
           }
 
-          // Reset the Google Translate widget.
-          doGTranslate(true);
+          // Set the Google Translate widget.
+          doGTranslate();
         }
         else {
           // Set the Google Translate widget.
@@ -131,7 +131,7 @@
       }
 
       // Wait for an element to be available before calling a function.
-      function waitForEl (selector, callback) {
+      function waitForEl(selector, callback) {
         if ($(selector).length) {
           callback();
         } else {
