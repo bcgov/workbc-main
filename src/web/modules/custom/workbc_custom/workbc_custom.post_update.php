@@ -1527,3 +1527,13 @@ function workbc_custom_post_update_2131_remove_advagg_js_minify_remnants(&$sandb
   }
   return t("[WBCAMS-2131] remove advagg_js_minify module remnants.");
 }
+
+/**
+ * Remove the legacy language toggle block placement.
+ */
+function workbc_custom_post_update_remove_language_toggle_block() {
+  $block = \Drupal::entityTypeManager()->getStorage('block')->load('workbc_languagetoggleblock');
+  if ($block) {
+    $block->delete();
+  }
+}

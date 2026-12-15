@@ -4,6 +4,9 @@
  * redirect between English page and French page.
  */
 (function (Drupal, $, once) {
+  const KEY_LANGUAGE_TOGGLE = 'WorkBC.languageToggle';
+  let isFrench;
+
 	Drupal.behaviors.languageToggle = {
     attach: function (context, settings) {
       once('languageToggle', 'html', context).forEach(function() {
@@ -22,43 +25,48 @@
         window.addEventListener('hashchange', jobFindPageChanges);
       });
 
-      // Get the Google Translate cookie.
-      const googtrans = document.cookie
-        .split("; ")
-        .find((row) => row.startsWith("googtrans="))
-        ?.split("=")[1];
+      if (isFrench === undefined) {
+        const googtrans = document.cookie
+          .split("; ")
+          .find((row) => row.startsWith("googtrans="))
+          ?.split("=")[1];
 
-      // Determine the current page's language from these sources in order:
-      // * settings.languageToggle.isFrench (from Drupal backend)
-      // * sessionStorage(KEY_LANGUAGE_TOGGLE) (from this script)
-      // * googtrans cookie (from Google Translate)
-      const KEY_LANGUAGE_TOGGLE = 'WorkBC.languageToggle';
-      let isFrench =
-        settings.languageToggle?.isFrench === true ||
-        window.sessionStorage.getItem(KEY_LANGUAGE_TOGGLE) === 'fr' ||
-        googtrans === '/en/fr';
-      window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
+        // Detect language from the Drupal settings, session, or Google cookie.
+        isFrench =
+          settings.languageToggle?.isFrench === true ||
+          window.sessionStorage.getItem(KEY_LANGUAGE_TOGGLE) === 'fr' ||
+          googtrans === '/en/fr';
+        window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
+      }
 
-      // Handle clicking our toggle.
-      $(once('languageToggle', '.language-toggle', context)).on('click', () => {
-        const checked = $('.language-toggle input', context).is(':checked');
-        window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, checked ? 'fr' : 'en');
+      function updateLanguageLinks() {
+        $('.language-toggle-link').text(isFrench ? 'English' : 'Français')
+          .attr('lang', isFrench ? 'en' : 'fr');
+      }
 
-        if (checked !== isFrench) {
-          if ('languageToggle' in settings) {
-            window.location = settings.languageToggle.url;
-            return;
-          }
-          else {
-            isFrench = checked;
-            doGTranslate();
-          }
+      updateLanguageLinks();
+
+      // Handle switching languages from either account menu.
+      $(once('languageToggle', '.language-toggle-link', context)).on('click', (e) => {
+        e.preventDefault();
+        isFrench = !isFrench;
+        window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
+
+        if ('languageToggle' in settings) {
+          window.location = settings.languageToggle.url;
+          return;
         }
-      }).on('keydown', (e) => {
-        if (13 === e.keyCode) {
-          const $input = $('.language-toggle input', context);
-          $input.prop('checked', !$input.prop('checked'));
-          $(e.target).trigger('click');
+
+        updateLanguageLinks();
+        if (window.location.hash.startsWith('#/job-details/')) {
+          const $jobLanguage = $('app-job-detail #job-language');
+          if ($jobLanguage.length && $jobLanguage.is(':checked') !== isFrench) {
+            $jobLanguage.click();
+          }
+          doGTranslate();
+        }
+        else {
+          doGTranslate();
         }
       });
 
@@ -77,12 +85,12 @@
         }
         isFrench = lang === 'en|fr';
         window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
-        $('.language-toggle input', context).prop('checked', isFrench);
+        updateLanguageLinks();
       });
 
       // Handle initial page load.
       function pageLoad() {
-        $('.language-toggle input', context).prop('checked', isFrench);
+        updateLanguageLinks();
 
         if ('languageToggle' in settings) {
           // Redirect to correct language if needed.
@@ -112,8 +120,7 @@
             $(once('languageToggle', 'app-job-detail #job-language')).on('change', (e) => {
               isFrench = $(e.target).prop('checked');
               window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
-              const $input = $('.language-toggle input', context);
-              $input.prop('checked', !$input.prop('checked'));
+              updateLanguageLinks();
             });
           });
         }
