@@ -1,0 +1,10 @@
+uuid: 742570c8-aaca-4d8d-9236-94bc216af04b
+langcode: en
+status: true
+dependencies: {  }
+id: content_french_callout
+label: 'Content: French Callout'
+icon_uuid: null
+icon_default: null
+description: 'Callout providing link to French content'
+behavior_plugins: {  }

@@ -14,6 +14,7 @@ dependencies:
     - paragraphs.paragraphs_type.action_cards_icon
     - paragraphs.paragraphs_type.action_cards_icon_1_2
     - paragraphs.paragraphs_type.banner_video
+    - paragraphs.paragraphs_type.content_french_callout
     - paragraphs.paragraphs_type.content_interactive_map
     - paragraphs.paragraphs_type.content_text
     - paragraphs.paragraphs_type.content_view
@@ -55,6 +56,7 @@ settings:
       content_workbc_centres_list: content_workbc_centres_list
       content_workbc_centres_map: content_workbc_centres_map
       banner_video: banner_video
+      content_french_callout: content_french_callout
     negate: 0
     target_bundles_drag_drop:
       action_card:
@@ -102,9 +104,15 @@ settings:
       card_career_category:
         weight: -31
         enabled: false
+      card_support:
+        weight: 46
+        enabled: false
       content_accordion_entry:
         weight: -33
         enabled: false
+      content_french_callout:
+        weight: 48
+        enabled: true
       content_interactive_map:
         weight: -43
         enabled: true

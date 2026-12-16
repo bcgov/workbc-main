@@ -20,3 +20,15 @@ workbc_custom.report_wbcams_1997:
   parent: system.admin_reports
   route_name: workbc_custom.report_wbcams_1997
   description: 'WorkBC QA: WBCAMS-1997 report.'
+
+workbc_custom.language_toggle:
+  title: 'Français'
+  menu_name: account
+  route_name: '<none>'
+  weight: -51
+  options:
+    attributes:
+      class:
+        - language-toggle-link
+        - notranslate
+      lang: fr

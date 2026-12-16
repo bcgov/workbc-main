@@ -1,0 +1,20 @@
+uuid: 29c17a8e-c58a-4c66-b3c4-7878b3222a12
+langcode: en
+status: true
+dependencies:
+  module:
+    - workbc_custom
+  theme:
+    - workbc
+id: workbc_workbcsocialsharingbar
+theme: workbc
+region: hidden
+weight: 0
+provider: null
+plugin: workbc_social_sharing_bar
+settings:
+  id: workbc_social_sharing_bar
+  label: 'WorkBC social sharing bar'
+  label_display: '0'
+  provider: workbc_custom
+visibility: {  }
