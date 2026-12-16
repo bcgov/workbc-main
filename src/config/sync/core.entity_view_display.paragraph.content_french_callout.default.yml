@@ -1,0 +1,25 @@
+uuid: a4e2f95f-5f09-43fb-90ba-9b9fcd7af5b8
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.field.paragraph.content_french_callout.field_key
+    - field.field.paragraph.content_french_callout.field_language
+    - paragraphs.paragraphs_type.content_french_callout
+id: paragraph.content_french_callout.default
+targetEntityType: paragraph
+bundle: content_french_callout
+mode: default
+content:
+  field_key:
+    type: string
+    label: above
+    settings:
+      link_to_entity: false
+      link_rel: canonical
+    third_party_settings: {  }
+    weight: 0
+    region: content
+hidden:
+  field_language: true
+  search_api_excerpt: true

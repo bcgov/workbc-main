@@ -1,0 +1,19 @@
+uuid: bf62bc40-f4d6-4850-abb6-6e1f588bd2ea
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.paragraph.field_key
+    - paragraphs.paragraphs_type.content_french_callout
+id: paragraph.content_french_callout.field_key
+field_name: field_key
+entity_type: paragraph
+bundle: content_french_callout
+label: 'Card key'
+description: 'This field is for internal use only and should not be edited.'
+required: false
+translatable: false
+default_value: {  }
+default_value_callback: ''
+settings: {  }
+field_type: string

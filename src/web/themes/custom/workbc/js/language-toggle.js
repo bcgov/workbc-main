@@ -40,8 +40,17 @@
       }
 
       function updateLanguageLinks() {
-        $('.language-toggle-link').text(isFrench ? 'English' : 'Français')
+        $('.language-toggle-link.nav-link').text(isFrench ? 'English' : 'Français')
           .attr('lang', isFrench ? 'en' : 'fr');
+
+        if (isFrench) {
+          $('.french-callout-french').addClass('is-hidden');
+          $('.french-callout-english').removeClass('is-hidden');
+        }
+        else {
+          $('.french-callout-french').removeClass('is-hidden');
+          $('.french-callout-english').addClass('is-hidden');
+        }
       }
 
       updateLanguageLinks();

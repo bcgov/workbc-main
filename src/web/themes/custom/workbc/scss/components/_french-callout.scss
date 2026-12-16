@@ -1,0 +1,33 @@
+.french-callout {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  background-color: #fff;
+  box-shadow: 0 0 15px 0 rgba(0, 0, 0, 0.15);
+  margin-bottom: 20px;
+
+  padding: 20px;
+
+  .french-callout-title {
+    color: $workbc_palette_dark_primary;
+    font-size: 1rem;
+    font-weight: 700;
+    padding-bottom: 10px;
+
+  }
+
+  .french-callout-label {
+    @include link-chevron;
+
+    a {
+      color: $workbc_palette_dark_secondary;
+    }
+  }
+
+}
+
+
+.paragraph--type--content-french-callout.is-hidden {
+  display: none !important;
+}
