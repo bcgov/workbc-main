@@ -122,12 +122,38 @@
   }
 }
 
-// Social Share with grey background variation
-.page-node-type-region-profile .social-sharing,
-.page-node-type-career-profile .social-sharing,
-.page-node-type-industry-profile .social-sharing,
-.page-node-type-bc-profile .social-sharing,
-.plan-careerexplore-careers .social-sharing,
-.workbc-centresworkbc-centers .social-sharing {
-  background-color: $workbc_palette_light_secondary;
+.page-node-type-career-profile,
+.page-node-type-bc-profile,
+.page-node-type-industry-profile,
+.page-node-type-lmo-report-2024,
+.page-node-type-region-profile,
+.workbc-centresworkbc-centers {
+  .social-sharing-wrapper {
+    background-color: $workbc_palette_light_secondary;
+  }
+}
+
+.page-content:has(app-job-detail) .social-sharing-spacer {
+  min-height: 0;
+}
+
+.plan-careercareer-trek-videos {
+  .social-sharing-wrapper {
+    background-color: #1d70b808;
+  }
+}
+
+.social-sharing-wrapper {
+  .social-sharing-container {
+    display: flex;
+    justify-content: space-between;
+
+    @media screen and (max-width: 480px) {
+      display: block;
+    }
+  }
+
+  .social-sharing-spacer {
+    min-height: calc(0.8rem * 1.5 + 32px);
+  }
 }
