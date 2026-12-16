@@ -3,3 +3,10 @@ extra.admin:
     theme:
       css/extra.admin.css: {}
 
+validation_results:
+  js:
+    js/validation-results.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupal.announce
+    - core/once

@@ -226,7 +226,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     // Confirmation step.
     if ($form_state->get('confirmation')) {
       if ($form_state->get('rule_errors')) {
-        $form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot'));
+        $form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot'), $form_state->get('log_id'));
         $form['cancel'] = [
           '#type' => 'submit',
           '#value' => $this->t('Cancel'),
@@ -237,7 +237,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $this->crosschecks = $form_state->get('crosschecks');
       $this->context = $form_state->get('context');
       $parent_form = parent::buildForm($form, $form_state);
-      $parent_form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot') ?? []);
+      $parent_form['validation_results'] = SsotUploadLog::validationDetails($form_state->get('validation_snapshot') ?? [], $form_state->get('log_id'));
       $entry = $form_state->get('resubmit_entry');
       $parent_form['repo'] = [
         '#type' => 'checkbox',

@@ -147,7 +147,15 @@ and no repository option; otherwise confirmation displays the same saved results
 without rerunning the validators, together with the *Update SSoT repo* option. Each dataset groups errors, warnings and successes and reports the
 number of checks applied. For table-shaped datasets, each row appears once under
 its most severe result, with an expandable list of its validations (including
-normally silent successes). Older snapshots without row metadata retain their
+normally silent successes). Confirmation and log pages show at most 50 row
+summaries per severity group initially. **Next rows** appends the next 50 without
+removing earlier rows or their expanded checks. Expanding a row loads
+its checks on demand; failed requests show an error and can be retried. Without
+JavaScript, the links open the corresponding results page. These read-only
+endpoints allow administrators or the attempt's owner with permission for that
+datasheet, and do not cache private results. Validation itself remains synchronous.
+Snapshots are still stored and decoded as a single JSON value.
+Older snapshots without row metadata retain their
 flat display; dataset-wide results appear in expandable *Aggregate validation*
 sections above the row results within their respective severity groups.
 Snapshots without check counts show the number of recorded results.
