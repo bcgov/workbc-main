@@ -44,7 +44,8 @@
     'paragraph',
     paragraph.field_key[0].value ? 'paragraph--key--' ~ paragraph.field_key[0].value|clean_class,
     'paragraph--type--' ~ paragraph.bundle|clean_class,
-    language == 'french' ? 'french-callout-french' : 'french-callout-english is-hidden',
+    language == 'french' ? 'french-callout-french' : 'french-callout-english',
+    (language != 'french' and node_language == 'en') ? 'is-hidden',
     view_mode ? 'paragraph--view-mode--' ~ view_mode|clean_class,
     not paragraph.isPublished() ? 'paragraph--unpublished'
   ]

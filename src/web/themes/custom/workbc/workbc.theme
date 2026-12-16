@@ -164,6 +164,7 @@ function workbc_preprocess_paragraph(&$variables) {
 
   if($variables['paragraph']->bundle() == "content_french_callout") {
     $variables['language'] = $variables['paragraph']->field_language->value;
+    $variables['node_language'] = $langcode = \Drupal::languageManager()->getCurrentLanguage()->getId();
   }
 
   // SPECIAL CASE
