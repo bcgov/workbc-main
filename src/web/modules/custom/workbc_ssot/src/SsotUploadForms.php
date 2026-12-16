@@ -60,7 +60,7 @@ class SsotUploadForms {
     ],
     SsotUploadSkillsCareerProfileForm::class => [
       'description' => 'Upload a new datasheet to the SSoT Skills Data for Career Profiles.',
-      'weight' => 80,
+      'weight' => 65,
     ],
   ];
 
