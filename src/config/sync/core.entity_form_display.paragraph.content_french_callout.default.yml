@@ -13,18 +13,13 @@ mode: default
 content:
   field_key:
     type: string_textfield
-    weight: 4
+    weight: 0
     region: content
     settings:
       size: 60
       placeholder: ''
     third_party_settings: {  }
-  field_language:
-    type: options_buttons
-    weight: 0
-    region: content
-    settings: {  }
-    third_party_settings: {  }
 hidden:
   created: true
+  field_language: true
   status: true

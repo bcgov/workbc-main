@@ -12,6 +12,7 @@ use Drupal\Component\Utility\Html;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Drupal\node\NodeInterface;
 
 /**
  * Implements hook_theme_preprocess_paragraph().
@@ -163,8 +164,8 @@ function workbc_preprocess_paragraph(&$variables) {
   }
 
   if($variables['paragraph']->bundle() == "content_french_callout") {
-    $variables['language'] = $variables['paragraph']->field_language->value;
-    $variables['node_language'] = $langcode = \Drupal::languageManager()->getCurrentLanguage()->getId();
+    $node = \Drupal::routeMatch()->getParameter('node');
+    $variables['language'] = $node->get('field_language')->value;
   }
 
   // SPECIAL CASE
