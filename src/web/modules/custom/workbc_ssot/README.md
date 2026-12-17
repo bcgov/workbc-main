@@ -10,6 +10,7 @@ workflow regenerates the SSoT snapshot.
 
 - [Overview](#overview)
 - [End-to-end flow](#end-to-end-flow)
+- [Progressive validation](#progressive-validation)
 - [Upload forms](#upload-forms)
   - [Labour Market Monthly Update (LMMU)](#labour-market-monthly-update-lmmu)
   - [Industry Profile Yearly Update](#industry-profile-yearly-update)
@@ -41,6 +42,7 @@ workflow regenerates the SSoT snapshot.
 | [`src/Plugin/QueueWorker/SsotUploader.php`](./src/Plugin/QueueWorker/SsotUploader.php) | Cron queue worker that pushes the uploaded file to GitHub and dispatches a workflow. |
 | [`src/Plugin/views/filter/SsotDatasetFilter.php`](./src/Plugin/views/filter/SsotDatasetFilter.php) | Views exposed datasheet filter, using the form registry. |
 | [`src/SsotUploadLog.php`](./src/SsotUploadLog.php) | Shared display of saved validation results. |
+| [`src/SsotUploadBatch.php`](./src/SsotUploadBatch.php) | Batch API coordinator for preparation, chunked row validation, aggregates and saved results. |
 | [`src/Controller/SsotLogController.php`](./src/Controller/SsotLogController.php) | Upload-attempt details and resubmission. |
 | [`workbc_ssot.install`](./workbc_ssot.install) | Defines the `workbc_ssot_log` operations-log table. |
 | [`workbc_ssot.routing.yml`](./workbc_ssot.routing.yml) | Admin routes under `/admin/config/workbc/ssot/*`. |
@@ -153,12 +155,51 @@ removing earlier rows or their expanded checks. Expanding a row loads
 its checks on demand; failed requests show an error and can be retried. Without
 JavaScript, the links open the corresponding results page. These read-only
 endpoints allow administrators or the attempt's owner with permission for that
-datasheet, and do not cache private results. Validation itself remains synchronous.
+datasheet, and do not cache private results.
 Snapshots are still stored and decoded as a single JSON value.
 Older snapshots without row metadata retain their
 flat display; dataset-wide results appear in expandable *Aggregate validation*
 sections above the row results within their respective severity groups.
 Snapshots without check counts show the number of recorded results.
+
+## Progressive validation
+
+Browser uploads and backend resubmissions use Drupal's Batch API by default.
+The progress page reports the current dataset and completed/total row counts,
+then returns to the existing results/confirmation form. Row rules run in chunks
+of 100; the browser updates between processing requests, not after every row.
+Dataset-wide validators run once after that dataset's row checks. All warning
+overrides, spreadsheet row numbers, validation counts and confirmation behavior
+are shared with the direct validation path.
+
+`WORKBC_SSOT_BATCH_VALIDATION`, defined in
+[`workbc_ssot.module`](./workbc_ssot.module), switches this behavior on (`TRUE`)
+or off (`FALSE`). Setting it to `FALSE` keeps both uploads and resubmissions
+on the direct path without a progress page. A site may instead define the
+constant in `settings.php` before the module loads. Programmed Form API
+submissions remain direct in either mode.
+
+Preparation still loads the workbook, extracts its datasets and fetches any
+crosscheck data in one operation. This and each dataset-wide check must still
+fit within a request's memory/time limits. The final confirmation's SSoT writes
+remain synchronous; this batch performs validation only.
+
+Normalized input and validation output are stored as private temporary chunks
+in `workbc_ssot_validation`, with reference lookups reused between requests.
+The Batch API state contains only a random key and progress metadata, not the
+growing result list. Completion assembles the existing snapshot once, updates
+the pending log entry, and deletes the temporary chunks. Resubmissions retain
+only the original attempt's metadata, never its old validation snapshot, so
+each chunk's overhead is independent of that snapshot's size. The private
+completed form state is removed after confirmation, cancelling error results or retrying
+validation; abandoned temporary state expires according to Drupal's private tempstore lifetime
+(one week by default). Completion remains restricted to the uploader and the
+same datasheet; resubmission also continues to require administrator access.
+
+While running, an attempt is unsubmitted with an unknown validation status.
+Handled interruptions and missing chunks produce a failed attempt and never
+allow confirmation. Abandoning the progress page can leave the pending entry
+unknown; no SSoT data is written.
 
 ## Upload forms
 
@@ -600,8 +641,8 @@ themselves are not transactional.
 | `file_id` | retained `file_managed.fid`, or 0 if unavailable |
 | `file_timestamp` | user-supplied spreadsheet timestamp, or 0 if unavailable |
 | `notes` | free text |
-| `valid` | `success` (including warnings), `failure`, `overridden` (errors ignored on request), or NULL for a historical unknown |
-| `validation_results` | versioned JSON snapshot of rule results and form errors, or NULL for historical rows. Ignored errors are stored as warnings flagged `overridden`; snapshots saved before this was introduced keep them as errors |
+| `valid` | `success` (including warnings), `failure`, `overridden` (errors ignored on request), or NULL for a pending batch or historical unknown |
+| `validation_results` | versioned JSON snapshot of rule results and form errors, or NULL for pending batches and historical rows. Ignored errors are stored as warnings flagged `overridden`; snapshots saved before this was introduced keep them as errors |
 | `submitted` | 1 after all SSoT dataset and source writes succeed; independent of repository queue processing |
 | `override_errors` | *Ignore validation errors* choice; NULL when not recorded historically |
 | `update_repo` | *Update SSoT repo* choice, recorded on confirmation; NULL for unsubmitted attempts or when not recorded historically |
@@ -672,6 +713,7 @@ manually.
 | `SsotUploadAccessTest` | upload permission isolation, administrator access, landing page and route declarations |
 | `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER/similarity/importance/proficiency string rules, NOC codes checked against the SSoT list |
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
+| `SsotUploadBatchTest` | direct/batch snapshot equivalence across row chunks, reference reuse, aggregates, empty datasets, ignored errors, interruptions, expired chunks and cleanup |
 | `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |
 | `SsotUploaderTest` | Contents API upload/create, generic dispatch with dataset metadata and workbook identity, and failure propagation without network calls |

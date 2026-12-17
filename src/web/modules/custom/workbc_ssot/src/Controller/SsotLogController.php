@@ -7,12 +7,15 @@ use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Component\Utility\Crypt;
 use Drupal\Core\Form\FormState;
+use Drupal\Core\Datetime\DrupalDateTime;
 use Drupal\Core\Url;
 use Drupal\file\Entity\File;
 use Drupal\user\Entity\User;
 use Drupal\workbc_ssot\Plugin\views\field\SsotValidationStatus;
 use Drupal\workbc_ssot\SsotUploadForms;
 use Drupal\workbc_ssot\SsotUploadLog;
+use Drupal\workbc_ssot\SsotUploadBatch;
+use Drupal\workbc_ssot\Form\SsotUploadFormBase;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,9 +30,9 @@ class SsotLogController extends ControllerBase {
   /**
    * Loads a log entry or returns a 404.
    */
-  private function entry(int $oid): object {
+  private function entry(int $oid, array $fields = []): object {
     $entry = \Drupal::database()->select('workbc_ssot_log', 'l')
-      ->fields('l')
+      ->fields('l', $fields)
       ->condition('oid', $oid)
       ->execute()->fetchObject();
     if (!$entry) {
@@ -148,7 +151,10 @@ class SsotLogController extends ControllerBase {
    * Revalidates an attempt and opens its results or confirmation.
    */
   public function resubmit(int $oid): RedirectResponse {
-    $entry = $this->entry($oid);
+    $entry = $this->entry($oid, [
+      'oid', 'dataset_name', 'dataset_period', 'file_id', 'file_timestamp',
+      'notes', 'valid', 'submitted', 'override_errors', 'update_repo',
+    ]);
     $class = SsotUploadForms::formClass($entry->dataset_name);
     if (!$class || !SsotUploadLog::canResubmit($entry->valid, (bool) $entry->submitted)) {
       throw new NotFoundHttpException();
@@ -161,6 +167,18 @@ class SsotLogController extends ControllerBase {
     $values_available = $entry->dataset_period && $entry->file_timestamp &&
       (int) date('Y', $entry->dataset_period) <= (int) date('Y') && $entry->file_timestamp <= time();
     if ($file_available && $values_available) {
+      if (SsotUploadFormBase::usesBatchValidation()) {
+        $form_state->setValues([
+          'year' => (int) date('Y', $entry->dataset_period),
+          'month' => (int) date('n', $entry->dataset_period),
+          'source_file' => [$file->id()],
+          'timestamp' => DrupalDateTime::createFromTimestamp($entry->file_timestamp),
+          'notes' => $entry->notes,
+          'warn_only' => $entry->valid === 'failure' || (bool) $entry->override_errors,
+        ]);
+        SsotUploadBatch::start(new $class(), $form_state);
+        return batch_process(Url::fromRoute($class::getUploadRouteName()));
+      }
       $values = [
         'year' => (int) date('Y', $entry->dataset_period),
         'source_file' => ['fids' => (string) $file->id()],

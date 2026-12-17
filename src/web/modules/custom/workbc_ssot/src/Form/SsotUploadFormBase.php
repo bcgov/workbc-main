@@ -12,6 +12,7 @@ use Drupal\Core\Url;
 use Drupal\file\Entity\File;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Drupal\workbc_ssot\SsotUploadLog;
+use Drupal\workbc_ssot\SsotUploadBatch;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -146,6 +147,10 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     return $this->period['granularity'];
   }
 
+  public static function usesBatchValidation(): bool {
+    return defined('WORKBC_SSOT_BATCH_VALIDATION') && WORKBC_SSOT_BATCH_VALIDATION;
+  }
+
   /**
    * Checks access to this sheet's upload route.
    */
@@ -203,7 +208,21 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
    */
   public function buildForm(array $form, FormStateInterface $form_state) {
     $request = \Drupal::request();
-    if (($request->query->has('resubmit_state') || $form_state->get('resubmit_key')) &&
+    if ($request->query->has('validation_state') && !$form_state->get('validation_key')) {
+      $key = $request->query->get('validation_state');
+      $saved = is_string($key) ? SsotUploadBatch::completed($key, static::class) : NULL;
+      if (!$saved) {
+        throw new NotFoundHttpException();
+      }
+      $form_state->setStorage($saved);
+      $form_state->set('validation_key', $key);
+      foreach ($form_state->get('validation_snapshot')['errors'] ?? [] as $message) {
+        if (!$form_state->get('confirmation')) {
+          $this->messenger()->addError($message);
+        }
+      }
+    }
+    if (($request->query->has('resubmit_state') || $form_state->get('resubmit_key') || $form_state->get('resubmit_entry')) &&
         !\Drupal::currentUser()->hasPermission(SsotUploadAccess::ADMIN_PERMISSION)) {
       throw new NotFoundHttpException();
     }
@@ -219,7 +238,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $form_state->setStorage($saved['storage']);
       $form_state->set('resubmit_key', $key);
     }
-    if ($form_state->get('resubmit_key')) {
+    if ($form_state->get('resubmit_key') || $form_state->get('validation_key')) {
       $form['#cache']['max-age'] = 0;
     }
 
@@ -339,6 +358,18 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       $form['warn_only']['#default_value'] = $entry->valid === 'failure' || (bool) $entry->override_errors;
       $form['#cache']['max-age'] = 0;
     }
+    if ($values = $form_state->get('validation_values')) {
+      $form['year']['#default_value'] = $values['year'];
+      $form['year']['#min'] = min($form['year']['#min'], (int) $values['year']);
+      if (isset($form['month'])) {
+        $form['month']['#default_value'] = $values['month'];
+      }
+      $form['source_file']['#default_value'] = $values['source_file'];
+      $form['timestamp']['#default_value'] = $values['timestamp'];
+      $form['notes']['#default_value'] = $values['notes'];
+      $form['warn_only']['#default_value'] = (bool) $values['warn_only'];
+      $form['#cache']['max-age'] = 0;
+    }
 
     return $form;
   }
@@ -370,7 +401,14 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       return;
     }
 
+    $form_state->set('log_id', NULL);
+    $form_state->set('rule_errors', FALSE);
+    $form_state->set('batch_validation', FALSE);
     $form_state->set('validation_snapshot', ['version' => 1, 'datasets' => [], 'errors' => [], 'validation_counts' => []]);
+    if (self::usesBatchValidation() && !$form_state->isProgrammed() && !$form_state->getErrors()) {
+      $form_state->set('batch_validation', TRUE);
+      return;
+    }
     try {
       if (!$form_state->getErrors()) {
         $this->validateUpload($form_state);
@@ -386,9 +424,38 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   }
 
   /**
-   * Read and validate the uploaded workbook.
+   * Read and validate the workbook directly, using the same batch primitives.
    */
   protected function validateUpload(FormStateInterface $form_state): void {
+    $this->prepareValidation($form_state);
+    if ($form_state->getErrors()) {
+      return;
+    }
+    foreach ($form_state->get('datasets') as $endpoint => $dataset) {
+      try {
+        $validated = $this->validateDatasetRows($endpoint, $dataset, $form_state->get('crosschecks')[$endpoint] ?? NULL, (bool) $form_state->getValue('warn_only'));
+        $aggregate = $this->validateDatasetAggregate($endpoint, $dataset['rows'], (bool) $form_state->getValue('warn_only'));
+        array_push($validated['results'], ...$aggregate);
+        $validated['applied'] += count($aggregate);
+        $this->storeValidationResults($form_state, $endpoint, $dataset, $validated);
+      }
+      catch (\LogicException | \UnexpectedValueException $e) {
+        \Drupal::logger('workbc')->error('Error validating @endpoint: @error', [
+          '@endpoint' => $endpoint, '@error' => $e->getMessage(),
+        ]);
+        $form_state->setErrorByName('source_file', $this->t('❌ Could not validate dataset @endpoint from tab "@tab". Please refer to the logs for more information.', [
+          '@endpoint' => $endpoint, '@tab' => $this->toc[$endpoint]['sheet'],
+        ]));
+        return;
+      }
+    }
+    $this->finishValidation($form_state);
+  }
+
+  /**
+   * Checks the workbook and extracts normalized datasets before rule validation.
+   */
+  public function prepareValidation(FormStateInterface $form_state): void {
     // Don't validate on missing file.
     if (empty($form_state->getValue('source_file'))) {
       $form_state->setErrorByName('source_file', $this->t('A spreadsheet is required.'));
@@ -481,13 +548,11 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
     }
 
-    // Read and validate every dataset.
+    // Read every dataset once, before row processing starts.
     $datasets = [];
     $crosschecks = [];
-    $errors = [];
     foreach ($this->toc as $endpoint => $entry) {
       $sheet = $sheets[$entry['sheet']];
-      $sheet_label = count($this->toc) > 1 ? $entry['sheet'] : '';
       try {
         $datasets[$endpoint] = $this->readDataset($sheet, $entry, $context);
       }
@@ -511,64 +576,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         $crosscheck = json_decode($this->ssot($this->interpolate($entry['crosscheck'], $context))->getBody(), true);
         $crosschecks[$endpoint] = !empty($crosscheck) ? reset($crosscheck) : null;
       }
-
-      try {
-        $rules = $this->fieldRules($entry);
-        $results = [];
-        $total_applied = 0;
-        $ignore_errors = (bool) $form_state->getValue('warn_only');
-        if ($entry['shape'] === 'table') {
-          foreach ($datasets[$endpoint]['rows'] as $i => $row) {
-            $row_number = $datasets[$endpoint]['first_row'] + $i;
-            $applied = 0;
-            $row_results = $this->validateRules($rules, $row, null, $row_number, $sheet_label, false, $applied, $ignore_errors, true);
-            foreach ($row_results as &$row_result) {
-              $row_result['row'] = $row_number;
-            }
-            unset($row_result);
-            array_push($results, ...$row_results);
-            $total_applied += $applied;
-          }
-        }
-        else {
-          $results = $this->validateRules($rules, $datasets[$endpoint]['rows'][0], $crosschecks[$endpoint] ?? null, null, $sheet_label, false, $total_applied, $ignore_errors);
-        }
-        $aggregate_results = $this->validateAggregateRules($rules, $datasets[$endpoint]['rows'], $ignore_errors);
-        $total_applied += count($aggregate_results);
-        array_push($results, ...$aggregate_results);
-        $snapshot = $form_state->get('validation_snapshot');
-        if ($entry['shape'] === 'table') {
-          $snapshot['table_rows'][$endpoint] = [
-            'first_row' => $datasets[$endpoint]['first_row'],
-            'count' => count($datasets[$endpoint]['rows']),
-          ];
-        }
-        $snapshot['datasets'][$endpoint] = array_map(static fn($result) => [
-          'result' => $result['result'], 'message' => (string) $result['message'],
-        ] + array_intersect_key($result, ['overridden' => true, 'row' => true, 'scope' => true]), $results);
-        $snapshot['validation_counts'][$endpoint] = $total_applied;
-        $form_state->set('validation_snapshot', $snapshot);
-        $errors = array_merge($errors, array_column(array_filter($results, function ($result) {
-          return $result['result'] === 'error';
-        }), 'message'));
-      }
-      catch (\LogicException | \UnexpectedValueException $e) {
-        \Drupal::logger('workbc')->error('Error validating @endpoint from @name: @error', [
-          '@endpoint' => $endpoint, '@name' => $name, '@error' => $e->getMessage(),
-        ]);
-        $form_state->setErrorByName('source_file', $this->t('❌ Could not validate dataset @endpoint from tab "@tab". Please refer to the logs for more information.', [
-          '@endpoint' => $endpoint, '@tab' => $sheet_label ?: $entry['sheet'],
-        ]));
-        return;
-      }
     }
-
-    if (!empty($errors)) {
-      $form_state->set('rule_errors', TRUE);
-      return;
-    }
-
-    // Good to go: Remember the values for submission.
+    $spreadsheet->disconnectWorksheets();
     $form_state->set('datasets', $datasets);
     $form_state->set('crosschecks', $crosschecks);
     $form_state->set('context', $context);
@@ -578,9 +587,59 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
   }
 
   /**
+   * Validates a complete record or a chunk of table rows.
+   */
+  public function validateDatasetRows(string $endpoint, array $dataset, ?array $crosscheck, bool $ignore_errors): array {
+    $entry = $this->toc[$endpoint];
+    $rules = $this->fieldRules($entry);
+    $sheet_label = count($this->toc) > 1 ? $entry['sheet'] : '';
+    $results = [];
+    $total = 0;
+    foreach ($dataset['rows'] as $i => $row) {
+      $number = $entry['shape'] === 'table' ? $dataset['first_row'] + $i : NULL;
+      $applied = 0;
+      $checks = $this->validateRules($rules, $row, $number === NULL ? $crosscheck : NULL, $number, $sheet_label, false, $applied, $ignore_errors, $number !== NULL);
+      foreach ($checks as $check) {
+        $results[] = [
+          'result' => $check['result'], 'message' => (string) $check['message'],
+        ] + ($number !== NULL ? ['row' => $number] : []) + array_intersect_key($check, ['overridden' => TRUE]);
+      }
+      $total += $applied;
+    }
+    return ['results' => $results, 'applied' => $total];
+  }
+
+  public function validateDatasetAggregate(string $endpoint, array $rows, bool $ignore_errors): array {
+    return array_map(static fn($result) => [
+      'result' => $result['result'], 'message' => (string) $result['message'],
+    ] + array_intersect_key($result, ['overridden' => TRUE, 'scope' => TRUE]),
+      $this->validateAggregateRules($this->fieldRules($this->toc[$endpoint]), $rows, $ignore_errors));
+  }
+
+  public function storeValidationResults(FormStateInterface $form_state, string $endpoint, array $dataset, array $validated): void {
+    $snapshot = $form_state->get('validation_snapshot');
+    if ($this->toc[$endpoint]['shape'] === 'table') {
+      $snapshot['table_rows'][$endpoint] = ['first_row' => $dataset['first_row'], 'count' => $validated['row_count'] ?? count($dataset['rows'])];
+    }
+    $snapshot['datasets'][$endpoint] = $validated['results'];
+    $snapshot['validation_counts'][$endpoint] = $validated['applied'];
+    $form_state->set('validation_snapshot', $snapshot);
+  }
+
+  public function finishValidation(FormStateInterface $form_state): void {
+    foreach ($form_state->get('validation_snapshot')['datasets'] as $results) {
+      if (in_array('error', array_column($results, 'result'), TRUE)) {
+        $form_state->set('rule_errors', TRUE);
+        $form_state->set('datasets', NULL);
+        return;
+      }
+    }
+  }
+
+  /**
    * Persist a single explicit validation attempt, including early failures.
    */
-  protected function recordValidationAttempt(FormStateInterface $form_state): void {
+  public function recordValidationAttempt(FormStateInterface $form_state, bool $pending = FALSE): void {
     $snapshot = $form_state->get('validation_snapshot');
     $snapshot['errors'] = array_values(array_map('strval', $form_state->getErrors()));
     if ($form_state->get('rule_errors')) {
@@ -606,7 +665,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       ? $this->buildContext((int) $year, $month === NULL ? NULL : (int) $month)['log_period'] : 0;
     $timestamp = $form_state->getValue('timestamp');
     $connection = \Drupal::database();
-    $id = $connection->insert('workbc_ssot_log')->fields([
+    $fields = [
       'uid' => \Drupal::currentUser()->id(),
       'timestamp' => \Drupal::time()->getRequestTime(),
       'dataset_name' => static::$id,
@@ -614,13 +673,25 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       'file_id' => $file ? $file->id() : 0,
       'file_timestamp' => $timestamp instanceof \DateTimeInterface || $timestamp instanceof \Drupal\Component\Datetime\DateTimePlus ? $timestamp->getTimestamp() : 0,
       'notes' => (string) ($form_state->getValue('notes') ?? ''),
-      'valid' => $valid,
-      'validation_results' => json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+      'valid' => $pending ? NULL : $valid,
+      'validation_results' => $pending ? NULL : json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
       'submitted' => 0,
       'override_errors' => (int) (bool) $form_state->getValue('warn_only'),
       'latest' => 0,
-    ])->execute();
-    if ($file) {
+    ];
+    $id = $form_state->get('log_id');
+    if ($id) {
+      unset($fields['timestamp']);
+      $updated = $connection->update('workbc_ssot_log')->fields($fields)
+        ->condition('oid', $id)->condition('uid', \Drupal::currentUser()->id())->condition('submitted', 0)->execute();
+      if (!$updated) {
+        throw new \RuntimeException('Could not update the validation attempt.');
+      }
+    }
+    else {
+      $id = $connection->insert('workbc_ssot_log')->fields($fields)->execute();
+    }
+    if ($file && !$form_state->get('log_id')) {
       \Drupal::service('file.usage')->add($file, 'workbc_ssot', 'upload_log', $id);
     }
     $form_state->set('validation_snapshot', $snapshot);
@@ -633,11 +704,18 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
    */
   public function submitForm(array &$form, FormStateInterface $form_state) {
     if (!$form_state->get('confirmation')) {
+      if ($form_state->get('batch_validation')) {
+        SsotUploadBatch::start($this, $form_state);
+        return;
+      }
       $form_state->setRebuild(true);
       $form_state->set('confirmation', true);
       return;
     }
     if ($form_state->get('rule_errors')) {
+      if ($key = $form_state->get('validation_key')) {
+        SsotUploadBatch::delete($key);
+      }
       if ($key = $form_state->get('resubmit_key')) {
         \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
       }
@@ -800,6 +878,10 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     }
     if ($key = $form_state->get('resubmit_key')) {
       \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
+      $form_state->setRedirect($this->getRouteName());
+    }
+    if ($key = $form_state->get('validation_key')) {
+      SsotUploadBatch::delete($key);
       $form_state->setRedirect($this->getRouteName());
     }
   }
