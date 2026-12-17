@@ -9,6 +9,7 @@ use Drupal\user\Entity\Role;
 use Drupal\views\Entity\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\Yaml\Yaml;
@@ -76,6 +77,7 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $link = $this->getSession()->getPage()->find('css', 'a[href*="/log/' . $id . '/resubmit"]');
     $this->assertNotNull($link);
     $this->getSession()->visit($this->baseUrl . $link->getAttribute('href'));
+    $this->checkForMetaRefresh();
   }
 
   public function testSingleSheetPermissions(): void {
@@ -195,10 +197,66 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     foreach (['success' => '✅ Row 3', 'warning' => '⚠️ Row 4', 'error' => '❌ Row 5'] as $status => $title) {
       $this->assertSession()->elementExists('xpath', '//details[contains(@class, "ssot-validation-results-' . $status . '")]//details[contains(@class, "ssot-validation-results-row")]/summary[contains(., "' . $title . '")]');
     }
-    $this->assertSession()->elementExists('xpath', '//details[summary[contains(., "❌ Row 5")]]//li[contains(., "Review")]');
-    $this->assertSession()->elementExists('xpath', '//details[summary[contains(., "❌ Row 5")]]//li[contains(., "Error")]');
+    $this->assertSession()->elementNotExists('xpath', '//details[summary[contains(., "❌ Row 5")]]//li');
     $this->assertSession()->elementExists('xpath', '//details[summary[contains(., "✅ Row 6")]][not(@open)]');
+    $this->drupalGet('/admin/config/workbc/ssot/log/' . $id . '/validation/example/row/5');
+    $this->assertSession()->pageTextContains('Review');
+    $this->assertSession()->pageTextContains('Error');
+    $this->drupalGet('/admin/config/workbc/ssot/log/' . $id . '/validation/example/row/6');
     $this->assertSession()->pageTextContains('No validations were applied to this row.');
+  }
+
+  public function testProgressiveValidationAccessAndPaging(): void {
+    $owner = $this->drupalCreateUser(['upload ssot datasheet skills']);
+    $other = $this->drupalCreateUser(['upload ssot datasheet skills']);
+    $snapshot = [
+      'version' => 1,
+      'datasets' => ['skills' => [
+        ['row' => 2, 'result' => 'warning', 'message' => '<strong>Warning</strong><script>alert(1)</script>'],
+      ]],
+      'table_rows' => ['skills' => ['first_row' => 2, 'count' => 120]],
+    ];
+    $id = $this->container->get('database')->insert('workbc_ssot_log')->fields([
+      'uid' => $owner->id(),
+      'dataset_name' => 'skills',
+      'validation_results' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+    ])->execute();
+    $base = '/admin/config/workbc/ssot/log/' . $id . '/validation/skills';
+    $this->drupalGet($base . '/row/2');
+    $this->assertSession()->statusCodeEquals(403);
+    $this->drupalLogin($other);
+    $this->drupalGet($base . '/row/2');
+    $this->assertSession()->statusCodeEquals(403);
+    $this->drupalLogin($owner);
+    $this->drupalGet($base . '/success/0');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertCount(50, $this->getSession()->getPage()->findAll('css', 'details[data-validation-row]'));
+    $this->assertSession()->pageTextContains('Rows 1-50 of 119');
+    $this->assertSession()->linkNotExists('Previous rows');
+    $this->clickLink('Next rows');
+    $this->assertSession()->pageTextContains('Rows 51-100 of 119');
+    $this->clickLink('Next rows');
+    $this->assertCount(19, $this->getSession()->getPage()->findAll('css', 'details[data-validation-row]'));
+    $this->assertSession()->linkNotExists('Next rows');
+    $this->drupalGet($base . '/row/2', ['query' => ['ajax' => 1]]);
+    $this->assertSession()->statusCodeEquals(200);
+    $data = json_decode($this->getSession()->getPage()->getContent(), TRUE, 512, JSON_THROW_ON_ERROR);
+    $this->assertStringContainsString('<strong>Warning</strong>', $data['html']);
+    $this->assertStringNotContainsString('<script>', $data['html']);
+    $this->assertStringContainsString('no-store', $this->getSession()->getResponseHeader('Cache-Control'));
+    foreach (['/row/122', '/success/3', '/error/-1'] as $suffix) {
+      $this->drupalGet($base . $suffix);
+      $this->assertSession()->statusCodeEquals(404);
+    }
+    $this->drupalGet('/admin/config/workbc/ssot/log/' . $id . '/validation/missing/success/0');
+    $this->assertSession()->statusCodeEquals(404);
+    $this->drupalGet('/admin/config/workbc/ssot/log/' . $id);
+    $this->assertSession()->statusCodeEquals(403);
+    foreach (Role::loadMultiple($owner->getRoles()) as $role) {
+      $role->revokePermission('upload ssot datasheet skills')->save();
+    }
+    $this->drupalGet($base . '/row/2');
+    $this->assertSession()->statusCodeEquals(403);
   }
 
   public function testValidationAttemptsAndLogView(): void {
@@ -305,7 +363,13 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSession()->statusCodeEquals(403);
   }
 
-  public function testResubmitInvalidAndIgnoreErrors(): void {
+  #[DataProvider('validationModeProvider')]
+  public function testResubmitInvalidAndIgnoreErrors(bool $batch = TRUE): void {
+    if (!$batch) {
+      $settings = $this->siteDirectory . '/settings.php';
+      chmod($settings, 0666);
+      file_put_contents($settings, "\ndefine('WORKBC_SSOT_BATCH_VALIDATION', FALSE);\n", FILE_APPEND);
+    }
     $account = $this->drupalCreateUser(['administer ssot settings']);
     $directory = 'private://ssot';
     $this->container->get('file_system')->prepareDirectory($directory, FileSystemInterface::CREATE_DIRECTORY);
@@ -359,6 +423,8 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSame('Resubmit and ignore errors', trim($link->getText()));
     $this->assertStringContainsString('token=', $link->getAttribute('href'));
     $this->getSession()->visit($this->baseUrl . $link->getAttribute('href'));
+    $this->assertSame($batch, str_contains($this->getSession()->getCurrentUrl(), '/batch?'));
+    $this->checkForMetaRefresh();
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('Are you sure');
     $this->assertSession()->pageTextContains('Validation results');
@@ -382,6 +448,26 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSame('failure', $corrupt_attempt->valid);
     $this->assertEquals(1, $corrupt_attempt->override_errors);
     $this->assertNotEmpty(json_decode($corrupt_attempt->validation_results, TRUE, 512, JSON_THROW_ON_ERROR)['errors']);
+    $this->submitForm(['year' => (int) date('Y') + 1], 'Submit');
+    $retry = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid', 'DESC')->range(0, 1)->execute()->fetchObject();
+    $this->assertGreaterThan($corrupt_attempt->oid, $retry->oid);
+    $this->assertSame('failure', $retry->valid);
+
+    $this->drupalGet('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
+    $this->getSession()->getPage()->attachFileToField('files[source_file]', $this->container->get('file_system')->realpath($file->getFileUri()));
+    $this->submitForm([], 'Upload');
+    $this->getSession()->getPage()->checkField('Ignore validation errors');
+    $this->getSession()->getPage()->pressButton('Submit');
+    $this->assertSame($batch, str_contains($this->getSession()->getCurrentUrl(), '/batch?'));
+    $this->checkForMetaRefresh();
+    $this->assertSession()->pageTextContains('Are you sure');
+    $upload = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid', 'DESC')->range(0, 1)->execute()->fetchObject();
+    $this->assertSame('overridden', $upload->valid);
+    $this->assertSame($snapshot, json_decode($upload->validation_results, TRUE, 512, JSON_THROW_ON_ERROR));
+  }
+
+  public static function validationModeProvider(): array {
+    return ['batch validation' => [TRUE], 'direct validation' => [FALSE]];
   }
 
   public function testBackendResubmission(): void {
@@ -406,6 +492,11 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
       'file_id' => $file->id(),
       'file_timestamp' => intdiv(time() - 3600, 60) * 60,
       'notes' => 'Backend resubmission',
+      'validation_results' => json_encode([
+        'version' => 1,
+        'datasets' => ['example' => [['result' => 'success', 'message' => str_repeat('Previous validation. ', 100000)]]],
+        'errors' => [],
+      ], JSON_THROW_ON_ERROR),
       'valid' => 'overridden',
       'override_errors' => 1,
       'update_repo' => 1,
@@ -430,6 +521,18 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertEquals(1, $database->select('workbc_ssot_log', 'l')->countQuery()->execute()->fetchField());
     $database->update('workbc_ssot_log')->fields(['dataset_name' => 'high_opportunity_occupations'])->condition('oid', $id)->execute();
     $this->getSession()->visit($this->baseUrl . $url);
+    $this->assertSession()->pageTextContains('Validating High Opportunity Occupations');
+    $this->assertSession()->elementExists('css', '.progress__bar');
+    $pending = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid', 'DESC')->range(0, 1)->execute()->fetchObject();
+    $this->assertNull($pending->valid);
+    $this->assertNull($pending->validation_results);
+    $this->assertEquals(0, $pending->submitted);
+    $store = $this->container->get('keyvalue.expirable')->get('tempstore.private.workbc_ssot_validation');
+    $jobs = array_values($store->getAll());
+    $this->assertCount(1, $jobs);
+    $this->assertLessThan(8192, strlen(serialize($jobs[0]->data)));
+    $this->assertObjectNotHasProperty('validation_results', $jobs[0]->data['storage']['resubmit_entry']);
+    $this->checkForMetaRefresh();
     $this->assertSame(200, $this->getSession()->getStatusCode(), $this->getSession()->getCurrentUrl());
     $this->assertSession()->pageTextContains('Are you sure');
     $this->assertSession()->pageTextContains('Validation results');
@@ -440,7 +543,9 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSession()->pageTextNotContains('high_opportunity_occupations: 0 errors, 0 warnings');
     $entries = $database->select('workbc_ssot_log', 'l')->fields('l')->orderBy('oid')->execute()->fetchAll();
     $this->assertCount(2, $entries);
+    $this->assertEquals($pending->oid, $entries[1]->oid);
     $this->assertSame('overridden', $entries[1]->valid);
+    $this->assertSession()->elementExists('css', 'a.ssot-validation-load-row[href*="/log/' . $entries[1]->oid . '/validation/high_opportunity_occupations/row/2"]');
     $this->assertEquals(0, $entries[1]->submitted);
     $this->assertEquals($entries[0]->file_timestamp, $entries[1]->file_timestamp);
     $this->assertEquals($entries[0]->dataset_period, $entries[1]->dataset_period);
@@ -448,6 +553,9 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSame('Backend resubmission', $entries[1]->notes);
     $this->assertNull($entries[1]->update_repo);
     $confirmation_url = $this->getSession()->getCurrentUrl();
+    $jobs = array_values($store->getAll());
+    $this->assertCount(1, $jobs);
+    $this->assertObjectNotHasProperty('validation_results', $jobs[0]->data['storage']['resubmit_entry']);
     $other = $this->drupalCreateUser(['administer ssot settings']);
     $this->drupalLogout();
     $this->drupalLogin($other);

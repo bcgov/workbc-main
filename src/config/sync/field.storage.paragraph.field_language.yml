@@ -13,10 +13,10 @@ settings:
   allowed_values:
     -
       value: english
-      label: 'English Centres'
+      label: English
     -
       value: french
-      label: 'French Centres'
+      label: French
   allowed_values_function: ''
 module: options
 locked: false

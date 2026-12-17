@@ -20,6 +20,29 @@ workbc_ssot.log_resubmit:
     _csrf_token: 'TRUE'
     oid: '\d+'
 
+workbc_ssot.validation_rows:
+  path: '/admin/config/workbc/ssot/log/{oid}/validation/{dataset}/{status}/{page}'
+  methods: [GET]
+  defaults:
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::validationResults'
+  requirements:
+    _custom_access: '\Drupal\workbc_ssot\Controller\SsotLogController::validationAccess'
+    oid: '\d+'
+    dataset: '[a-zA-Z0-9_]+'
+    status: 'error|warning|success'
+    page: '\d+'
+
+workbc_ssot.validation_row:
+  path: '/admin/config/workbc/ssot/log/{oid}/validation/{dataset}/row/{row}'
+  methods: [GET]
+  defaults:
+    _controller: '\Drupal\workbc_ssot\Controller\SsotLogController::validationResults'
+  requirements:
+    _custom_access: '\Drupal\workbc_ssot\Controller\SsotLogController::validationAccess'
+    oid: '\d+'
+    dataset: '[a-zA-Z0-9_]+'
+    row: '\d+'
+
 workbc_ssot.uploads:
   path: '/admin/config/workbc/ssot/upload'
   defaults:

@@ -14,6 +14,10 @@ use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 
 define("NULL_VALUE", -999999);
 
+if (!defined('WORKBC_SSOT_BATCH_VALIDATION')) {
+  define('WORKBC_SSOT_BATCH_VALIDATION', TRUE);
+}
+
 const SSOT_DATASETS = [
   'wages' => [
     'noc_key' => 'noc',

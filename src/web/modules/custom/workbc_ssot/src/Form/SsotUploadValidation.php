@@ -242,6 +242,20 @@ trait SsotUploadValidation {
   private ?array $interest_names = null;
   private ?array $teer_values = null;
 
+  public function validationReferences(): array {
+    return array_intersect_key(get_object_vars($this), array_flip([
+      'industry_keys', 'region_keys', 'noc_codes', 'skill_names', 'interest_names', 'teer_values',
+    ]));
+  }
+
+  public function restoreValidationReferences(array $references): void {
+    foreach (['industry_keys', 'region_keys', 'noc_codes', 'skill_names', 'interest_names', 'teer_values'] as $name) {
+      if (array_key_exists($name, $references)) {
+        $this->{$name} = $references[$name];
+      }
+    }
+  }
+
   /**
    * Accepted similarity levels, in lowercase (matched ignoring case).
    */

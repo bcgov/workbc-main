@@ -33,6 +33,7 @@ class SsotUploadSkillsCareerProfileForm extends SsotUploadFormBase {
           'aggregate_validators' => [
             'coverage' => 'validateNocCoverage',
           ],
+          'warn_only' => ['coverage']
         ],
         'noc_title' => ['type' => 'ignore'],
         'skills_competencies' => ['type' => 'skill'],

@@ -1,0 +1,30 @@
+uuid: f9171ac1-ce4e-4130-9b74-584c381f8e63
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.field.paragraph.content_french_callout.field_key
+    - field.field.paragraph.content_french_callout.field_language
+    - paragraphs.paragraphs_type.content_french_callout
+id: paragraph.content_french_callout.default
+targetEntityType: paragraph
+bundle: content_french_callout
+mode: default
+content:
+  field_key:
+    type: string_textfield
+    weight: 4
+    region: content
+    settings:
+      size: 60
+      placeholder: ''
+    third_party_settings: {  }
+  field_language:
+    type: options_buttons
+    weight: 0
+    region: content
+    settings: {  }
+    third_party_settings: {  }
+hidden:
+  created: true
+  status: true
