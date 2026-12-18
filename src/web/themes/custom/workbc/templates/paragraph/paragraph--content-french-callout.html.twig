@@ -51,7 +51,7 @@
 
 {% block paragraph %}
 
-  <div{{ attributes.addClass(classes, 'french-callout-french') }} >
+  <div{{ attributes.addClass(classes, 'french-callout-french', page_is_french ? 'is-hidden') }} >
     <div class="container-lg scroll-container french-callout notranslate">
       <div class="french-callout-container">
         <div class="french-callout-title">Les services de WorkBC sont offerts en français.</div>
@@ -63,7 +63,7 @@
    </div>
   </div>
 
-  <div{{ attributes.addClass(classes, 'french-callout-english') }}>
+  <div{{ attributes.removeClass('french-callout-french', 'is-hidden').addClass('french-callout-english', not page_is_french ? 'is-hidden') }}>
       <div class="container-lg scroll-container french-callout notranslate">
         <div class="french-callout-container">
           <div class="french-callout-title">WorkBC services are available in English.</div>
