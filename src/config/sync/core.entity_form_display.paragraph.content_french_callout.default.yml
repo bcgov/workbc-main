@@ -4,7 +4,6 @@ status: true
 dependencies:
   config:
     - field.field.paragraph.content_french_callout.field_key
-    - field.field.paragraph.content_french_callout.field_language
     - paragraphs.paragraphs_type.content_french_callout
 id: paragraph.content_french_callout.default
 targetEntityType: paragraph
@@ -21,5 +20,4 @@ content:
     third_party_settings: {  }
 hidden:
   created: true
-  field_language: true
   status: true
