@@ -163,11 +163,6 @@ function workbc_preprocess_paragraph(&$variables) {
     }
   }
 
-  if($variables['paragraph']->bundle() == "content_french_callout") {
-    $node = \Drupal::routeMatch()->getParameter('node');
-    $variables['language'] = $node->get('field_language')->value;
-  }
-
   // SPECIAL CASE
   // Override cards for "EducationPlannerBC" and "StudentAidBC" by injecting their logos.
   if (isset($variables['paragraph']->field_key)) {
