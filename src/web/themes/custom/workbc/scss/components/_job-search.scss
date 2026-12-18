@@ -51,6 +51,12 @@
   font-weight: 700;
 }
 
+// Google Translate can remove spaces around the untranslated count.
+.job-search__count::before,
+.job-search__count::after {
+  content: " ";
+}
+
 .job-search__txt {
   margin-bottom: 18px;
 }

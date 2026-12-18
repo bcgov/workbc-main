@@ -9,7 +9,8 @@
   </ul>
   <div class="tab-content tab-content__jobs" id="TabContent">
     <div class="tab-pane fade show active" id="find-job" role="tabpanel" aria-labelledby="find-job">
-      <h1 class="job-search__title">{{job_title|replace({ '@JOBS': totalJobs|number_format(0, ',') }) | raw }}</h1>
+      {% set job_count %}<span class="job-search__count notranslate" translate="no">{{ totalJobs|number_format(0, ',') }}</span>{% endset %}
+      <h1 class="job-search__title">{{ job_title|replace({ '@JOBS': job_count })|raw }}</h1>
       <div class="job-search__txt">{{job_description}}</div>
       {{form}}
     </div>

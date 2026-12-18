@@ -49,9 +49,8 @@
         });
       });
 
-      once('jobBoard', '.job-search', context).forEach(function() {
-        $('#find-job .job-search__title').each(function() {
-          const that = this;
+      once('jobBoard', '.job-search', context).forEach(function(jobSearch) {
+        if ($('.job-search__count', jobSearch).length) {
           $.ajax({
             url: settings.jobboard.totalJobs,
             data: {
@@ -63,15 +62,19 @@
               'Content-Type': 'application/json',
             },
             success: function (data) {
-              const totalJobs = parseInt(data).toLocaleString('en-CA');
-              const html = $(that).html().replace(/[\d,]+/, totalJobs);
-              $(that).html(html);
+              const count = typeof data === 'number' || (typeof data === 'string' && /^\d+$/.test(data.trim()))
+                ? Number(data) : NaN;
+              if (!Number.isSafeInteger(count) || count < 0) {
+                console.error('[Job Board] Invalid total jobs response', data);
+                return;
+              }
+              $('.job-search__count', jobSearch).text(count.toLocaleString('en-CA'));
             },
             error: function () {
               console.error(`[Job Board] Error getting total jobs`);
             }
           });
-        });
+        }
       });
 
       once('jobBoard', '.workbc-jobboard-save-profile', context).forEach(function() {
