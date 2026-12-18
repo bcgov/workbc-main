@@ -20,7 +20,7 @@
         window.gt_translate_script = null;
       }
 
-      once('languageToggle', 'body.search-and-prepare-jobfind-jobs', context).forEach(function() {
+      once('languageToggle', 'app-root[jbsearch]', context).forEach(function() {
         window.addEventListener('load', jobFindPageChanges);
         window.addEventListener('hashchange', jobFindPageChanges);
       });
@@ -119,6 +119,7 @@
 
       // Handle special case for Job Board detail screen.
       function jobFindPageChanges() {
+        console.log("jobFindPageChanges")
         if (window.location.hash.startsWith('#/job-details/')) {
           console.log("#/job-details/")
           doGTranslate();
