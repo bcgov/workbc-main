@@ -120,13 +120,16 @@
       // Handle special case for Job Board detail screen.
       function jobFindPageChanges() {
         if (window.location.hash.startsWith('#/job-details/')) {
+          console.log("#/job-details/")
           doGTranslate();
 
           // Sync the Job Board language toggle with ours.
           waitForEl('app-job-detail #job-language', () => {
+            console.log("waitForEl app-job-detail #job-language")
             if (isFrench) $('app-job-detail #job-language').click();
 
             $(once('languageToggle', 'app-job-detail #job-language')).on('change', (e) => {
+              console.log("change app-job-detail #job-language")
               isFrench = $(e.target).prop('checked');
               window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
               updateLanguageLinks();
