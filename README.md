@@ -33,6 +33,95 @@ docker-compose exec -T postgres psql --username workbc ssot < ../workbc-ssot/sso
 
 **For Windows users**, you need a [version of Windows that is able to run Docker using Hyper-V backend](https://docs.docker.com/desktop/windows/install/), e.g. Windows 10 Pro. When running a command above in PowerShell, you may need to wrap it using `cmd /c "command"`.
 
+# Accessing the development Job Board API through a Windows VPN VM
+
+When the local app runs on Ubuntu but VPN access is only available in a Windows VirtualBox VM, Windows can relay HTTPS connections to `dev-api-jobboard.workbc.ca`. Only configure this if your organization's VPN policy permits forwarding access.
+
+The connection path is:
+
+```text
+Ubuntu browser -> Windows host-only IP:443 -> Windows VPN -> dev-api-jobboard.workbc.ca:443
+```
+
+This is a TCP relay: HTTPS certificates and the API hostname remain unchanged, and TLS verification should stay enabled. Keep the Windows VM running and its VPN connected while using the API.
+
+## Configure a VirtualBox host-only network
+
+1. In VirtualBox 7.2 Manager, open **File > Tools > Network > Host-only Networks**, create a network, and enable its DHCP server.
+2. With Windows shut down, open the VM's **Settings > Network > Adapter 2**. Enable it, select **Host-only Adapter**, choose the new interface, and check **Cable Connected**. Leave the existing internet adapter unchanged.
+3. On Ubuntu, find the host address:
+
+   ```bash
+   ip -4 addr show vboxnet0
+   # Alternatively:
+   VBoxManage list hostonlyifs
+   ```
+
+4. Start Windows and run `ipconfig` to find the Ethernet adapter on the same subnet.
+
+The commands below assume Ubuntu is `192.168.56.1` and Windows is `192.168.56.101`. Substitute your actual addresses. Reserve the Windows address in DHCP or otherwise keep it stable; the relay and hostname mapping depend on it.
+
+## Configure the Windows relay
+
+Connect the VPN and confirm the API is accessible from Windows. In **PowerShell as Administrator**, run:
+
+```powershell
+netsh interface portproxy add v4tov4 listenaddress=192.168.56.101 listenport=443 connectaddress=dev-api-jobboard.workbc.ca connectport=443
+
+New-NetFirewallRule -DisplayName "Job Board host-only relay" -Direction Inbound -Action Allow -Protocol TCP -LocalAddress 192.168.56.101 -LocalPort 443 -RemoteAddress 192.168.56.1
+```
+
+The listener is bound to the host-only address, and the firewall rule only allows the Ubuntu host. Do not expose it on all interfaces or disable VPN protections.
+
+## Test and configure Ubuntu hostname resolution
+
+First test without changing hostname resolution:
+
+```bash
+curl -v --connect-to dev-api-jobboard.workbc.ca:443:192.168.56.101:443 \
+  https://dev-api-jobboard.workbc.ca/api/Search/gettotaljobs
+```
+
+If it returns the job count, add the following entry to Ubuntu's `/etc/hosts` using `sudoedit /etc/hosts`:
+
+```text
+192.168.56.101 dev-api-jobboard.workbc.ca
+```
+
+Then test without `--connect-to`:
+
+```bash
+curl https://dev-api-jobboard.workbc.ca/api/Search/gettotaljobs
+```
+
+Reload http://workbc.docker.localhost:8000/. Browser requests to the API should now use the relay.
+
+## Persistence and restarting
+
+The Windows portproxy and firewall rules survive reboots; they do not need to be recreated for each session. Ubuntu's `/etc/hosts` entry is also persistent.
+
+- Keep the Windows host-only IP stable using a DHCP reservation or static address.
+- Keep the Windows **IP Helper (`iphlpsvc`)** service enabled and running; portproxy depends on it.
+- After restarting, start the Windows VM and connect its VPN before accessing the API.
+- Check the saved relay configuration in Windows with:
+
+  ```powershell
+  netsh interface portproxy show all
+  ```
+
+## Limitations and cleanup
+
+- **CORS:** Connectivity does not bypass CORS. The API must allow the local browser origin, or an approved local same-origin proxy is needed.
+- **Docker:** Ubuntu's hosts entry is not inherited by containers. If PHP or another container also calls this API, configure `extra_hosts` for that service in a local Compose override and recreate it. Verify container-to-VM connectivity separately; the firewall rule above only permits connections whose source is the Ubuntu host address.
+- **VPN restrictions:** Some VPN clients block local-network or relayed connections. Consult the VPN administrator rather than disabling those protections.
+- **Reconnects:** If forwarding stops after a VPN reconnect, verify Windows can still reach the API and check `netsh interface portproxy show all`. The destination's DNS address may have changed.
+- **Removal:** Delete the API entry from Ubuntu's `/etc/hosts`. In an administrator PowerShell terminal, remove the relay and its firewall rule:
+
+  ```powershell
+  netsh interface portproxy delete v4tov4 listenaddress=192.168.56.101 listenport=443
+  Remove-NetFirewallRule -DisplayName "Job Board host-only relay"
+  ```
+
 # Updating local dev environment from a deployment stage
 You may want to get the latest data from a deployment stage (DEV, TEST or PROD). In that case, follow these steps:
 - Take a full database dump: `docker-compose exec -T postgres pg_dump --clean --username workbc workbc | gzip > workbc-backup.sql.gz`

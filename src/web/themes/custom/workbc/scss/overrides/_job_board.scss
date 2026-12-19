@@ -1,3 +1,15 @@
+html.translated-ltr,
+html.translated-rtl {
+  app-job-detail .job-lang {
+    pointer-events: auto;
+    color: inherit;
+
+    label {
+      opacity: 1;
+    }
+  }
+}
+
 .block-workbc-jobboard h2 {
   font-weight: 700;
   margin: 30px 0 10px 0;
