@@ -4,7 +4,6 @@ status: true
 dependencies:
   config:
     - field.field.paragraph.content_french_callout.field_key
-    - field.field.paragraph.content_french_callout.field_language
     - paragraphs.paragraphs_type.content_french_callout
 id: paragraph.content_french_callout.default
 targetEntityType: paragraph
@@ -21,5 +20,4 @@ content:
     weight: 0
     region: content
 hidden:
-  field_language: true
   search_api_excerpt: true

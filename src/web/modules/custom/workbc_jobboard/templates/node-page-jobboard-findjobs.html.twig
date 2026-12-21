@@ -141,6 +141,38 @@
       <link rel="stylesheet" href="{{jobboard_api_url_frontend}}/bootstrap/bootstrap.min.css?v={{drupal_config('jobboard', 'sha')}}">
       <link rel="stylesheet" href="{{jobboard_api_url_frontend}}/dist/jb-search/styles.css?v={{drupal_config('jobboard', 'sha')}}">
       <app-root api="{{jobboard_api_url_frontend}}/" jbsearch="{{find_job_url}}" jbaccount="{{find_job_account_url}}" _nghost-dxq-c45="" ng-version="12.2.16"></app-root>
+      {# Register before Angular and GTranslate so native French content is excluded as soon as it renders. #}
+      <script>
+        (function() {
+          const app = document.currentScript.previousElementSibling;
+          let isFrench = sessionStorage.getItem('WorkBC.languageToggle') === 'fr' ||
+            document.cookie.split(';').some(cookie => cookie.trim() === 'googtrans=/en/fr');
+
+          function protectNativeTranslation() {
+            app.querySelectorAll(
+              'app-job-detail .job-details > .container > h1, app-job-detail .job-details > .container > .row > .col-lg-8'
+            ).forEach(element => element.classList.toggle('notranslate', isFrench));
+
+            const backLabel = app.querySelector('app-job-detail .back-btn strong');
+            const englishLabel = 'Job Search Results';
+            const frenchLabel = "Résultats de recherche d'emploi";
+            // Preserve Angular's text node so its binding can still update it.
+            if (backLabel && backLabel.childNodes.length === 1 && backLabel.firstChild.nodeType === 3 &&
+                backLabel.firstChild.nodeValue.trim() === (isFrench ? englishLabel : frenchLabel)) {
+              backLabel.firstChild.nodeValue = isFrench ? frenchLabel : englishLabel;
+            }
+          }
+
+          new MutationObserver(protectNativeTranslation).observe(app, { childList: true, characterData: true, subtree: true });
+          document.addEventListener('change', function(event) {
+            if (event.target instanceof HTMLSelectElement && event.target.matches('.gt_selector')) {
+              isFrench = event.target.value === 'en|fr';
+              protectNativeTranslation();
+            }
+          }, true);
+          protectNativeTranslation();
+        })();
+      </script>
       <script src="{{jobboard_api_url_frontend}}/dist/jb-search/runtime-es2017.js?v={{drupal_config('jobboard', 'sha')}}" type="module"></script>
       <script src="{{jobboard_api_url_frontend}}/dist/jb-search/runtime-es5.js?v={{drupal_config('jobboard', 'sha')}}" nomodule="" defer=""></script>
       <script src="{{jobboard_api_url_frontend}}/dist/jb-search/polyfills-es2017.js?v={{drupal_config('jobboard', 'sha')}}" type="module"></script>

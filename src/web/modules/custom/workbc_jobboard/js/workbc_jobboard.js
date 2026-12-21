@@ -1,11 +1,15 @@
 (function (Drupal, $, once) {
   Drupal.behaviors.jobBoard = {
     attach: function (context, settings) {
-      once('jobBoard', 'html', context).forEach(function() {
+      once('jobBoard', 'html', context).forEach(function(html) {
         window.addEventListener('load', navUserMenu);
         window.addEventListener('hashchange', navUserMenu);
         window.addEventListener('jobboardlogin', navUserMenu);
         window.addEventListener('dialog:aftercreate', navUserMenu);
+        // GTranslate updates the page language after its dropdown changes.
+        new MutationObserver(() => {
+          document.querySelectorAll('.job-search__count').forEach(formatJobCount);
+        }).observe(html, { attributes: true, attributeFilter: ['lang'] });
       });
 
       once('jobBoard', 'body.account', context).forEach(function() {
@@ -49,9 +53,10 @@
         });
       });
 
-      once('jobBoard', '.job-search', context).forEach(function() {
-        $('#find-job .job-search__title').each(function() {
-          const that = this;
+      once('jobBoard', '.job-search', context).forEach(function(jobSearch) {
+        const counts = jobSearch.querySelectorAll('.job-search__count');
+        counts.forEach(formatJobCount);
+        if (counts.length) {
           $.ajax({
             url: settings.jobboard.totalJobs,
             data: {
@@ -63,16 +68,34 @@
               'Content-Type': 'application/json',
             },
             success: function (data) {
-              const totalJobs = parseInt(data).toLocaleString('en-CA');
-              const html = $(that).html().replace(/[\d,]+/, totalJobs);
-              $(that).html(html);
+              const count = typeof data === 'number' || (typeof data === 'string' && /^\d+$/.test(data.trim()))
+                ? Number(data) : NaN;
+              if (!Number.isSafeInteger(count) || count < 0) {
+                console.error('[Job Board] Invalid total jobs response', data);
+                return;
+              }
+              jobSearch.querySelectorAll('.job-search__count').forEach(element => {
+                element.dataset.jobCount = count;
+                formatJobCount(element);
+              });
             },
             error: function () {
               console.error(`[Job Board] Error getting total jobs`);
             }
           });
-        });
+        }
       });
+
+      function formatJobCount(element) {
+        const value = element.dataset.jobCount;
+        const count = /^\d+$/.test(value ?? '') ? Number(value) : NaN;
+        if (!Number.isSafeInteger(count)) {
+          console.error('[Job Board] Invalid displayed total jobs', value);
+          return;
+        }
+        const locale = document.documentElement.lang.toLowerCase().split('-')[0] === 'fr' ? 'fr-CA' : 'en-CA';
+        element.textContent = count.toLocaleString(locale);
+      }
 
       once('jobBoard', '.workbc-jobboard-save-profile', context).forEach(function() {
         const token = readCookie('currentUser.token');

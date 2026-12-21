@@ -44,34 +44,34 @@
     'paragraph',
     paragraph.field_key[0].value ? 'paragraph--key--' ~ paragraph.field_key[0].value|clean_class,
     'paragraph--type--' ~ paragraph.bundle|clean_class,
-    language == 'french' ? 'french-callout-french' : 'french-callout-english',
-    (language != 'french' and node_language == 'en') ? 'is-hidden',
     view_mode ? 'paragraph--view-mode--' ~ view_mode|clean_class,
     not paragraph.isPublished() ? 'paragraph--unpublished'
   ]
 %}
 
 {% block paragraph %}
-  <div{{ attributes.addClass(classes) }}>
-    {% block content %}
+
+  <div{{ attributes.addClass(classes, 'french-callout-french', page_is_french ? 'is-hidden') }} >
+    <div class="container-lg scroll-container french-callout notranslate">
+      <div class="french-callout-container">
+        <div class="french-callout-title">Les services de WorkBC sont offerts en français.</div>
+        <div class="french-callout-subtitle">WorkBC services, resources and information are available in French.</div>
+      </div>
+      <div>
+        <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continuer en français</a></div>
+      </div>
+   </div>
+  </div>
+
+  <div{{ attributes.removeClass('french-callout-french', 'is-hidden').addClass('french-callout-english', not page_is_french ? 'is-hidden') }}>
       <div class="container-lg scroll-container french-callout notranslate">
         <div class="french-callout-container">
-            {% if language == "french"  %}
-              <div class="french-callout-title">Les services de WorkBC sont offerts en français.</div>
-              <div class="french-callout-subtitle">WorkBC services, resources and information are available in French.</div>
-            {% else %}
-              <div class="french-callout-title">WorkBC services are available in English.</div>
-              <div class="french-callout-subtitle">Les services de WorkBC sont offerts en anglais.</div>
-            {% endif %}
+          <div class="french-callout-title">WorkBC services are available in English.</div>
+          <div class="french-callout-subtitle">Les services de WorkBC sont offerts en anglais.</div>
         </div>
         <div>
-          {% if language == "french"  %}
-            <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continuer en français</a></div>
-          {% else %}
-            <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continue in English</a></div>
-          {% endif %}
+          <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continue in English</a></div>
         </div>
       </div>
-    {% endblock %}
   </div>
 {% endblock paragraph %}

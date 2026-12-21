@@ -6,6 +6,7 @@
 (function (Drupal, $, once) {
   const KEY_LANGUAGE_TOGGLE = 'WorkBC.languageToggle';
   let isFrench;
+  let translationRequest = 0;
 
 	Drupal.behaviors.languageToggle = {
     attach: function (context, settings) {
@@ -20,7 +21,7 @@
         window.gt_translate_script = null;
       }
 
-      once('languageToggle', 'body.search-and-prepare-jobfind-jobs', context).forEach(function() {
+      once('languageToggle', 'app-root[jbsearch]', context).forEach(function() {
         window.addEventListener('load', jobFindPageChanges);
         window.addEventListener('hashchange', jobFindPageChanges);
       });
@@ -120,16 +121,23 @@
       // Handle special case for Job Board detail screen.
       function jobFindPageChanges() {
         if (window.location.hash.startsWith('#/job-details/')) {
-          doGTranslate(true);
+          doGTranslate();
 
           // Sync the Job Board language toggle with ours.
           waitForEl('app-job-detail #job-language', () => {
-            if (isFrench) $('app-job-detail #job-language').click();
+            $(once('languageToggle', 'app-job-detail #job-language')).each(function() {
+              if ($(this).is(':checked') !== isFrench) {
+                this.click();
+              }
 
-            $(once('languageToggle', 'app-job-detail #job-language')).on('change', (e) => {
-              isFrench = $(e.target).prop('checked');
-              window.sessionStorage.setItem(KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en');
-              updateLanguageLinks();
+              $(this).on('change', (e) => {
+                isFrench = e.target.checked;
+                window.sessionStorage.setItem(
+                  KEY_LANGUAGE_TOGGLE, isFrench ? 'fr' : 'en'
+                );
+                updateLanguageLinks();
+                doGTranslate();
+              });
             });
           });
         }
@@ -138,12 +146,45 @@
         }
       }
 
-      // Activate / reset Google Translate.
-      function doGTranslate(reset = false) {
-          const lang = isFrench && !reset ? 'en|fr' : 'en|en';
-          $('.gt_selector', context).val(lang).each(function() {
-            if (!reset) this.dispatchEvent(new Event("change"));
-          });
+      // Activate Google Translate.
+      async function doGTranslate() {
+        const request = ++translationRequest;
+        const lang = isFrench ? 'en|fr' : 'en|en';
+        const script = window.gt_translate_script;
+
+        if (script && !window.__GT?.translator) {
+          try {
+            await new Promise((resolve, reject) => {
+              function cleanup() {
+                script.removeEventListener('load', onLoad);
+                script.removeEventListener('error', onError);
+              }
+
+              function onLoad() {
+                cleanup();
+                resolve();
+              }
+
+              function onError() {
+                cleanup();
+                reject(new Error('Google Translate failed to load'));
+              }
+
+              script.addEventListener('load', onLoad);
+              script.addEventListener('error', onError);
+            });
+          }
+          catch (error) {
+            console.error('[Language toggle]', error);
+            return;
+          }
+        }
+
+        if (request !== translationRequest) return;
+
+        $('.gt_selector', context).val(lang).each(function() {
+          this.dispatchEvent(new Event('change'));
+        });
       }
 
       // Wait for an element to be available before calling a function.
