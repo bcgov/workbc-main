@@ -41,7 +41,7 @@
       }
 
       function updateLanguageLinks() {
-        $('.language-toggle-link.nav-link').text(isFrench ? 'English' : 'Français')
+        $('.language-toggle-link.nav-link, .language-toggle-link.mm-listitem__text').text(isFrench ? 'English' : 'Français')
           .attr('lang', isFrench ? 'en' : 'fr');
 
         if (isFrench) {
