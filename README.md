@@ -98,16 +98,23 @@ Reload http://workbc.docker.localhost:8000/. Browser requests to the API should 
 
 ## Persistence and restarting
 
-The Windows portproxy and firewall rules survive reboots; they do not need to be recreated for each session. Ubuntu's `/etc/hosts` entry is also persistent.
+The Windows portproxy and firewall rules are normally saved across reboots, as is Ubuntu's `/etc/hosts` entry. However, a saved relay rule does not guarantee that its listener starts successfully.
 
 - Keep the Windows host-only IP stable using a DHCP reservation or static address.
 - Keep the Windows **IP Helper (`iphlpsvc`)** service enabled and running; portproxy depends on it.
 - After restarting, start the Windows VM and connect its VPN before accessing the API.
-- Check the saved relay configuration in Windows with:
+- If the relay stops working after a restart, run these diagnostics in Windows PowerShell **before recreating the rules**:
 
   ```powershell
+  ipconfig
   netsh interface portproxy show all
+  Get-Service iphlpsvc
+  netstat -ano -p tcp | findstr "192.168.56.101:443"
+  Get-NetFirewallRule -DisplayName "Job Board host-only relay"
+  curl.exe -v https://dev-api-jobboard.workbc.ca/api/Search/gettotaljobs
   ```
+
+  Substitute the actual Windows host-only address in the `netstat` command. Check that the address is unchanged, the relay and firewall rules exist, IP Helper is running, the relay is listening, and Windows can reach the API over the VPN. A saved relay rule may exist without an active listener. Repeatedly creating the firewall rule can produce duplicate rules.
 
 ## Limitations and cleanup
 

@@ -152,9 +152,18 @@
             app.querySelectorAll(
               'app-job-detail .job-details > .container > h1, app-job-detail .job-details > .container > .row > .col-lg-8'
             ).forEach(element => element.classList.toggle('notranslate', isFrench));
+
+            const backLabel = app.querySelector('app-job-detail .back-btn strong');
+            const englishLabel = 'Job Search Results';
+            const frenchLabel = "Résultats de recherche d'emploi";
+            // Preserve Angular's text node so its binding can still update it.
+            if (backLabel && backLabel.childNodes.length === 1 && backLabel.firstChild.nodeType === 3 &&
+                backLabel.firstChild.nodeValue.trim() === (isFrench ? englishLabel : frenchLabel)) {
+              backLabel.firstChild.nodeValue = isFrench ? frenchLabel : englishLabel;
+            }
           }
 
-          new MutationObserver(protectNativeTranslation).observe(app, { childList: true, subtree: true });
+          new MutationObserver(protectNativeTranslation).observe(app, { childList: true, characterData: true, subtree: true });
           document.addEventListener('change', function(event) {
             if (event.target instanceof HTMLSelectElement && event.target.matches('.gt_selector')) {
               isFrench = event.target.value === 'en|fr';
