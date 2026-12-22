@@ -2,7 +2,8 @@
 
 namespace Drupal\workbc_ssot\Form;
 
-use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 
 /**
  * Declarative cell validation engine shared by the SSoT upload forms.
@@ -33,11 +34,12 @@ trait SsotUploadValidation {
   function ssot($url, $read_timeout = null, $method = 'GET', $body = null)
   {
     $ssot = rtrim(\Drupal::config('workbc')->get('ssot_url'), '/') . '/';
-    $client = new Client();
-    $options = [];
-    if ($read_timeout) {
-      $options['read_timeout'] = $read_timeout;
-    }
+    $client = \Drupal::httpClient();
+    $options = [
+      'connect_timeout' => 10,
+      'timeout' => $read_timeout ?? 120,
+      'headers' => ['Content-Type' => 'application/json', 'Accept' => 'application/json'],
+    ];
     switch (strtoupper($method)) {
       case 'GET':
         $response = $client->get($ssot . $url, $options);
@@ -50,6 +52,132 @@ trait SsotUploadValidation {
         break;
     }
     return $response;
+  }
+
+  /**
+   * Reads API rows without treating malformed data as an empty result.
+   */
+  protected function readSsotRows(string $url, array $required = [], bool $nonempty = FALSE): array {
+    $decoded = json_decode((string) $this->ssot($url)->getBody(), FALSE, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($decoded) || ($nonempty && !$decoded)) {
+      throw new \UnexpectedValueException("Invalid SSoT row list from $url.");
+    }
+    foreach ($decoded as $row) {
+      if (!$row instanceof \stdClass) {
+        throw new \UnexpectedValueException("Invalid SSoT row from $url.");
+      }
+      foreach ($required as $field) {
+        if (!isset($row->{$field}) || !is_string($row->{$field}) || trim($row->{$field}) === '') {
+          throw new \UnexpectedValueException("Missing SSoT field $field from $url.");
+        }
+      }
+    }
+    return array_map(static fn($row) => (array) $row, $decoded);
+  }
+
+  /**
+   * Explains recovery without exposing API responses or credentials to editors.
+   */
+  public function ssotFailureAdvice(\Throwable $error): string {
+    for ($cause = $error; $cause; $cause = $cause->getPrevious()) {
+      if ($cause instanceof RequestException && in_array($cause->getResponse()?->getStatusCode(), [401, 403], TRUE)) {
+        return (string) $this->t('The SSoT API denied access. Contact the site administrator to check the SSoT API permissions before trying again.');
+      }
+      if ($cause instanceof ConnectException || ($cause instanceof RequestException && !$cause->hasResponse())) {
+        return (string) $this->t('The SSoT API is unavailable or the request timed out. Ask the site administrator to check connectivity and service availability.');
+      }
+      if ($cause instanceof RequestException) {
+        return (string) $this->t('The SSoT API returned an error (HTTP @status). Contact the site administrator to check the API error log, database schema and upload data before trying again.', [
+          '@status' => $cause->getResponse()->getStatusCode(),
+        ]);
+      }
+      if ($cause instanceof \JsonException) {
+        return (string) $this->t('The SSoT API returned unreadable data. Contact the site administrator to check the API response before trying again.');
+      }
+      if ($cause instanceof \UnexpectedValueException) {
+        return (string) $this->t('Unexpected SSoT API data or upload configuration prevented this operation. Contact the site administrator to check the API response and upload configuration before trying again.');
+      }
+    }
+    return (string) $this->t('The SSoT operation could not be completed. Contact the site administrator with the upload attempt number so they can check the logs and API data before you resubmit.');
+  }
+
+  /**
+   * Keeps complete PostgREST diagnostics instead of Guzzle's body summary.
+   */
+  private function ssotErrorDetails(\Throwable $error): string {
+    if ($error instanceof RequestException && $error->hasResponse()) {
+      $response = $error->getResponse();
+      $data = json_decode((string) $response->getBody(), TRUE);
+      if (is_array($data)) {
+        $details = array_intersect_key($data, array_flip(['code', 'message', 'details', 'hint']));
+        if ($details) {
+          return 'HTTP ' . $response->getStatusCode() . '; PostgREST error: ' .
+            json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+      }
+    }
+    return $error->getMessage();
+  }
+
+  /**
+   * Writes once, then assesses the current state even when the write failed.
+   */
+  protected function applyAndAssessSsotUpload(array $upload, int $attempt): bool {
+    $body = json_encode(['upload' => $upload], JSON_THROW_ON_ERROR);
+    $write_error = NULL;
+    try {
+      $response = json_decode((string) $this->ssot('rpc/apply_ssot_upload', NULL, 'POST', $body)->getBody(), TRUE, 512, JSON_THROW_ON_ERROR);
+      if (!is_array($response) || ($response['applied'] ?? NULL) !== TRUE) {
+        throw new \UnexpectedValueException('The SSoT write response did not confirm the transaction.');
+      }
+    }
+    catch (\Throwable $error) {
+      $write_error = $error;
+      \Drupal::logger('workbc')->error('SSoT write for attempt @attempt failed: @error', ['@attempt' => $attempt, '@error' => $this->ssotErrorDetails($error)]);
+    }
+    try {
+      $assessment = json_decode((string) $this->ssot('rpc/assess_ssot_upload', NULL, 'POST', $body)->getBody(), TRUE, 512, JSON_THROW_ON_ERROR);
+      if (!is_array($assessment) || !is_bool($assessment['matches'] ?? NULL) || !is_array($assessment['datasets'] ?? NULL)) {
+        throw new \UnexpectedValueException('Invalid SSoT assessment response.');
+      }
+      $expected = array_column($upload['datasets'], 'endpoint');
+      $actual = [];
+      $matches = TRUE;
+      foreach ($assessment['datasets'] as $dataset) {
+        if (!is_array($dataset) || !is_string($dataset['endpoint'] ?? NULL) ||
+            !is_bool($dataset['rows_match'] ?? NULL) || !is_bool($dataset['source_matches'] ?? NULL)) {
+          throw new \UnexpectedValueException('Invalid SSoT dataset assessment.');
+        }
+        $actual[] = $dataset['endpoint'];
+        $matches = $matches && $dataset['rows_match'] && $dataset['source_matches'];
+      }
+      sort($expected);
+      sort($actual);
+      if ($actual !== $expected || $assessment['matches'] !== $matches) {
+        throw new \UnexpectedValueException('Incomplete or inconsistent SSoT assessment.');
+      }
+    }
+    catch (\Throwable $error) {
+      \Drupal::logger('workbc')->error('SSoT assessment for attempt @attempt failed: @error', ['@attempt' => $attempt, '@error' => $this->ssotErrorDetails($error)]);
+      \Drupal::messenger()->addError($this->t('SSoT upload attempt @attempt could not be verified. @advice Report this error to the system administrator and ask them to search the error log for:<blockquote><code>@log</code></blockquote>Do not resubmit until an administrator has checked the SSoT data.', [
+        '@attempt' => $attempt, '@advice' => $this->ssotFailureAdvice($write_error ?? $error),
+        '@log' => $write_error ? "SSoT write for attempt $attempt failed" : "SSoT assessment for attempt $attempt failed",
+      ]));
+      return FALSE;
+    }
+    if ($write_error || !$matches) {
+      $state = $matches
+        ? $this->t('A read assessment found the intended rows and source metadata, but cannot confirm which request wrote them.')
+        : $this->t('A read assessment did not find the intended rows and source metadata. The transaction may still be running, or another upload may have changed the data.');
+      \Drupal::messenger()->addError($this->t('SSoT upload attempt @attempt was not confirmed. @state @advice Report this error to the system administrator and ask them to search the error log for:<blockquote><code>@log</code></blockquote>Do not resubmit until an administrator has checked the SSoT data.', [
+        '@attempt' => $attempt, '@state' => $state,
+        '@advice' => $write_error ? $this->ssotFailureAdvice($write_error) : $this->t('Contact the site administrator to investigate the mismatch.'),
+        '@log' => $write_error ? "SSoT write for attempt $attempt failed" : "SSoT attempt $attempt not confirmed",
+      ]));
+      \Drupal::logger('workbc')->error('SSoT attempt @attempt not confirmed; read assessment matches: @matches.', ['@attempt' => $attempt, '@matches' => $matches ? 'yes' : 'no']);
+      return FALSE;
+    }
+    return TRUE;
   }
 
   /**
@@ -149,7 +277,7 @@ trait SsotUploadValidation {
    * Industry list as [['key' => ..., 'name' => ...], ...]. Overridable for tests.
    */
   protected function loadIndustries(): array {
-    return querySSoT('industries') ?? [];
+    return $this->readSsotRows('industries', ['key', 'name'], TRUE);
   }
 
   /**
@@ -163,7 +291,13 @@ trait SsotUploadValidation {
    * NOC codes listed by the SSoT nocs_nocs endpoint. Overridable for tests.
    */
   protected function loadNocs(): array {
-    return array_column(querySSoT('nocs_nocs?select=noc_2021') ?? [], 'noc_2021');
+    $codes = array_column($this->readSsotRows('nocs_nocs?select=noc_2021', ['noc_2021'], TRUE), 'noc_2021');
+    foreach ($codes as $code) {
+      if (!preg_match('/^[0-9]{5}$/D', $code)) {
+        throw new \UnexpectedValueException('The SSoT NOC list contains an invalid code.');
+      }
+    }
+    return $codes;
   }
 
   /**

@@ -418,7 +418,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       \Drupal::logger('workbc')->error('Error validating @sheet: @error', [
         '@sheet' => static::$id, '@error' => $e->getMessage(),
       ]);
-      $form_state->setErrorByName('source_file', $this->t('❌ Could not validate the spreadsheet. Please refer to the logs for more information.'));
+      $form_state->setErrorByName('source_file', $this->t('Could not validate the spreadsheet. @advice No SSoT data was written.', ['@advice' => $this->ssotFailureAdvice($e)]));
     }
     $this->recordValidationAttempt($form_state);
   }
@@ -443,8 +443,8 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         \Drupal::logger('workbc')->error('Error validating @endpoint: @error', [
           '@endpoint' => $endpoint, '@error' => $e->getMessage(),
         ]);
-        $form_state->setErrorByName('source_file', $this->t('❌ Could not validate dataset @endpoint from tab "@tab". Please refer to the logs for more information.', [
-          '@endpoint' => $endpoint, '@tab' => $this->toc[$endpoint]['sheet'],
+        $form_state->setErrorByName('source_file', $this->t('Could not validate dataset @endpoint from tab "@tab". @advice No SSoT data was written.', [
+          '@endpoint' => $endpoint, '@tab' => $this->toc[$endpoint]['sheet'], '@advice' => $this->ssotFailureAdvice($e),
         ]));
         return;
       }
@@ -573,7 +573,22 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
 
       if (!empty($entry['crosscheck'])) {
-        $crosscheck = json_decode($this->ssot($this->interpolate($entry['crosscheck'], $context))->getBody(), true);
+        $crosscheck = $this->readSsotRows($this->interpolate($entry['crosscheck'], $context));
+        if (count($crosscheck) > 1) {
+          throw new \UnexpectedValueException('The SSoT crosscheck returned more than one monthly record.');
+        }
+        $fields = array_unique(array_merge(
+          array_column($entry['fields'], 'crosscheck_value'),
+          array_column($entry['fields'], 'crosscheck_change_abs'),
+          array_column($entry['fields'], 'crosscheck_change_pct')
+        ));
+        foreach ($crosscheck as $row) {
+          foreach ($fields as $field) {
+            if (!array_key_exists($field, $row) || ($row[$field] !== NULL && !is_numeric($row[$field]))) {
+              throw new \UnexpectedValueException("The SSoT crosscheck contains an invalid $field value.");
+            }
+          }
+        }
         $crosschecks[$endpoint] = !empty($crosscheck) ? reset($crosscheck) : null;
       }
     }
@@ -742,27 +757,9 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       foreach ($this->toc as $endpoint => $entry) {
         $source_metadata[$endpoint] = $this->sourceMetadata($endpoint, $entry, $this->datasets[$endpoint]);
       }
+      $upload = ['datasets' => []];
       foreach ($this->toc as $endpoint => $entry) {
         $rows = $this->prepareRows($entry, $this->datasets[$endpoint]['rows']);
-        $write = is_array($entry['write'] ?? null) ? $entry['write'] : ['mode' => $entry['write'] ?? 'replace'];
-
-        if ($write['mode'] === 'upsert') {
-          $match = $this->interpolate($write['match'], $context);
-          $check = json_decode($this->ssot("$endpoint?$match")->getBody(), true);
-          $payload = $entry['shape'] === 'table' ? $rows : $rows[0];
-          if (empty($check)) {
-            $this->ssot($endpoint, null, 'POST', json_encode($payload));
-          }
-          else {
-            $this->ssot("$endpoint?$match", null, 'PATCH', json_encode($payload));
-          }
-        }
-        else {
-          $this->ssot($endpoint, null, 'DELETE');
-          $this->ssot($endpoint, null, 'POST', json_encode($rows));
-        }
-
-        // Update the sources dataset.
         $source = [
           'period' => $ssot_period,
           'date' => $ssot_date,
@@ -775,17 +772,12 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
         if (!is_null($this->author)) {
           $source['author'] = $this->author;
         }
-        $sources_match = $entry['sources'] ?? ($write['mode'] === 'upsert' ? 'period' : 'endpoint');
-        $sources_query = "sources?endpoint=eq.$endpoint" . ($sources_match === 'period' ? "&period=eq.$ssot_period" : '');
-        $check = json_decode($this->ssot($sources_query)->getBody(), true);
-        if (empty($check)) {
-          $this->ssot('sources', null, 'POST', json_encode($source));
-        }
-        else {
-          $this->ssot($sources_query, null, 'PATCH', json_encode($source));
-        }
-        $written[] = $endpoint;
+        $upload['datasets'][] = ['endpoint' => $endpoint, 'rows' => $rows, 'source' => $source];
       }
+      if (!$this->applyAndAssessSsotUpload($upload, (int) $log_id)) {
+        return;
+      }
+      $written = array_keys($this->toc);
 
       // Mark this validation attempt as submitted.
       /** @var \Drupal\Core\Database\Connection $connection */
@@ -869,20 +861,23 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
 
       \Drupal\Core\Cache\Cache::invalidateTags(['rendered', 'workbc_ssot_log']);
     }
-    catch (\Exception $e) {
-      \Drupal::messenger()->addError($this->t('❌ An error occurred while updating @title. Datasets already written: @written. Please refer to the logs for more information.', [
+    catch (\Throwable $e) {
+      \Drupal::messenger()->addError($this->t('An error occurred while updating @title. Datasets written and verified: @written. @advice Do not resubmit until an administrator has checked the SSoT data and upload log.', [
         '@title' => static::$title,
         '@written' => empty($written) ? $this->t('none') : implode(', ', $written),
+        '@advice' => $this->ssotFailureAdvice($e),
       ]));
       \Drupal::logger('workbc')->error($e->getMessage());
     }
-    if ($key = $form_state->get('resubmit_key')) {
-      \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
-      $form_state->setRedirect($this->getRouteName());
-    }
-    if ($key = $form_state->get('validation_key')) {
-      SsotUploadBatch::delete($key);
-      $form_state->setRedirect($this->getRouteName());
+    finally {
+      if ($key = $form_state->get('resubmit_key')) {
+        \Drupal::service('tempstore.private')->get('workbc_ssot_resubmit')->delete($key);
+        $form_state->setRedirect($this->getRouteName());
+      }
+      if ($key = $form_state->get('validation_key')) {
+        SsotUploadBatch::delete($key);
+        $form_state->setRedirect($this->getRouteName());
+      }
     }
   }
 

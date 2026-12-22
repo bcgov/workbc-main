@@ -167,7 +167,7 @@ class SsotUploadBatch {
       if ($job['stage'] === 'finish') {
         throw $e;
       }
-      $job['errors']['source_file'] = (string) t('Could not complete spreadsheet validation. Please refer to the logs for more information.');
+      $job['errors']['source_file'] = (string) t('Could not complete spreadsheet validation. @advice No SSoT data was written.', ['@advice' => $form->ssotFailureAdvice($e)]);
       $job['stage'] = 'finish';
     }
     $job['references'] = $form->validationReferences();

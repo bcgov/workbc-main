@@ -4,6 +4,8 @@ namespace Drupal\Tests\workbc_ssot\Unit;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\CacheTagsInvalidatorInterface;
+use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Transaction;
 use Drupal\Core\Database\Transaction\TransactionManagerInterface;
@@ -30,6 +32,12 @@ use Drupal\file\FileInterface;
 use Drupal\workbc_ssot\Form\SsotUploadFormBase;
 use Drupal\workbc_ssot\SsotUploadLog;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Request as ApiRequest;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Exception\ConnectException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -275,22 +283,83 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
   }
 
   #[DataProvider('submissionOutcomeProvider')]
-  public function testResolvedRangeIsUsedForSourceAndQueuedUpload(bool $fail, bool $resubmit): void {
+  public function testResolvedRangeIsUsedForSourceAndQueuedUpload(string $failure, bool $resubmit): void {
+    $fail = $failure !== '';
     $entry = $this->tableEntry(['range' => 'A3:D']);
-    $form = $this->getMockBuilder(TestGenericForm::class)
-      ->setConstructorArgs([['example' => $entry]])
-      ->onlyMethods(['ssot'])
-      ->getMock();
+    $form = new TestGenericForm(['example' => $entry]);
     $form->setStringTranslation($this->getStringTranslationStub());
     $data = $form->read($form->sheet($this->workbookFixture(), 'Data'), $entry, $form->context(2024));
-    $calls = [];
-    $form->method('ssot')->willReturnCallback(function ($url, $timeout = null, $method = 'GET', $body = null) use (&$calls, $fail) {
-      $calls[] = [$url, $method, $body];
-      if ($fail && $url === 'sources' && $method === 'POST') {
-        throw new \RuntimeException('Source write failed');
-      }
-      return new Response(200, [], '[]');
-    });
+    $write = new Response(200, [], '{"applied":true}');
+    $assessment = new Response(200, [], '{"matches":true,"datasets":[{"endpoint":"example","rows_match":true,"source_matches":true}]}');
+    $action = '';
+    switch ($failure) {
+      case 'write schema error':
+        $write = new Response(400, [], json_encode([
+          'code' => '22023',
+          'message' => str_repeat('Dataset skills contains missing/unknown columns or invalid values. ', 5) . 'Complete write message.',
+          'details' => 'Complete write details.',
+          'hint' => 'Check the renamed table.',
+          'unrelated' => 'Do not log unrelated response fields.',
+        ], JSON_THROW_ON_ERROR));
+        $action = 'check the API error log, database schema and upload data';
+        break;
+      case 'assessment server error':
+        $assessment = new Response(500, [], json_encode([
+          'code' => '42P01',
+          'message' => str_repeat('The requested relation does not exist. ', 5) . 'Complete assessment message.',
+          'details' => NULL,
+          'hint' => 'Restore the table name.',
+        ], JSON_THROW_ON_ERROR));
+        $action = 'check the API error log, database schema and upload data';
+        break;
+      case 'write denied':
+        $write = new Response(403, [], '{"message":"permission denied"}');
+        $action = 'check the SSoT API permissions';
+        break;
+      case 'write unauthorized':
+        $write = new Response(401);
+        $action = 'check the SSoT API permissions';
+        break;
+      case 'connection lost':
+        $write = new ConnectException('Connection reset', new ApiRequest('POST', 'http://ssot.test/rpc/apply_ssot_upload'));
+        $action = 'check connectivity';
+        break;
+      case 'invalid write JSON':
+        $write = new Response(200, [], '<html>proxy failure</html>');
+        $action = 'check the API response';
+        break;
+      case 'invalid write shape':
+        $write = new Response(200, [], '{"applied":"true"}');
+        break;
+      case 'rows differ':
+        $assessment = new Response(200, [], '{"matches":false,"datasets":[{"endpoint":"example","rows_match":false,"source_matches":true}]}');
+        $action = 'investigate the mismatch';
+        break;
+      case 'source differs':
+        $assessment = new Response(200, [], '{"matches":false,"datasets":[{"endpoint":"example","rows_match":true,"source_matches":false}]}');
+        break;
+      case 'assessment denied':
+        $assessment = new Response(403);
+        $action = 'check the SSoT API permissions';
+        break;
+      case 'assessment disconnected':
+        $assessment = new ConnectException('Connection refused', new ApiRequest('POST', 'http://ssot.test/rpc/assess_ssot_upload'));
+        $action = 'check connectivity';
+        break;
+      case 'invalid assessment JSON':
+        $assessment = new Response(200, [], 'broken');
+        $action = 'check the API response';
+        break;
+      case 'incomplete assessment':
+        $assessment = new Response(200, [], '{"matches":true,"datasets":[]}');
+        break;
+      case 'inconsistent assessment':
+        $assessment = new Response(200, [], '{"matches":true,"datasets":[{"endpoint":"example","rows_match":false,"source_matches":true}]}');
+        break;
+    }
+    $history = [];
+    $handler = HandlerStack::create(new MockHandler([$write, $assessment]));
+    $handler->push(Middleware::history($history));
 
     $file = $this->createMock(FileInterface::class);
     $file->method('getFilename')->willReturn('example.xlsx');
@@ -336,15 +405,31 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     $urls = $this->createMock(FileUrlGeneratorInterface::class);
     $urls->method('generateAbsoluteString')->willReturn('https://example.test/example.xlsx');
     $logger_factory = $this->createMock(LoggerChannelFactoryInterface::class);
-    $logger_factory->method('get')->willReturn($this->createMock(LoggerChannelInterface::class));
+    $logger = $this->createMock(LoggerChannelInterface::class);
+    $logged_errors = [];
+    $logger->method('error')->willReturnCallback(static function ($message, array $context = []) use (&$logged_errors): void {
+      $logged_errors[] = strtr($message, $context);
+    });
+    $logger_factory->method('get')->willReturn($logger);
     $messenger = $this->createMock(MessengerInterface::class);
-    $messenger->expects($fail ? $this->once() : $this->never())->method('addError');
+    $messages = [];
+    $messenger->expects($fail ? $this->once() : $this->never())->method('addError')->willReturnCallback(
+      static function ($message) use (&$messages, $messenger) {
+        $messages[] = (string) $message;
+        return $messenger;
+      }
+    );
+    $messenger->expects($fail ? $this->never() : $this->once())->method('addMessage');
     $requests = new RequestStack();
     $requests->push(new Request());
     $tempstore = $this->createMock(PrivateTempStore::class);
     $tempstore->expects($resubmit ? $this->once() : $this->never())->method('delete')->with('test-key')->willReturn(TRUE);
     $tempstore_factory = $this->createMock(PrivateTempStoreFactory::class);
     $tempstore_factory->method('get')->with('workbc_ssot_resubmit')->willReturn($tempstore);
+    $config = $this->createMock(ImmutableConfig::class);
+    $config->method('get')->with('ssot_url')->willReturn('http://ssot.test');
+    $config_factory = $this->createMock(ConfigFactoryInterface::class);
+    $config_factory->method('get')->with('workbc')->willReturn($config);
     $container = \Drupal::getContainer();
     foreach ([
       'entity_type.manager' => $manager,
@@ -360,6 +445,8 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
       'request_stack' => $requests,
       'tempstore.private' => $tempstore_factory,
       'cache_tags.invalidator' => $this->createMock(CacheTagsInvalidatorInterface::class),
+      'http_client' => new Client(['handler' => $handler]),
+      'config.factory' => $config_factory,
     ] as $id => $service) {
       $container->set($id, $service);
     }
@@ -387,10 +474,42 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
     else {
       $this->assertNull($state->getRedirect());
     }
-    $source_calls = array_values(array_filter($calls, fn($call) => $call[0] === 'sources' && $call[1] === 'POST'));
-    $this->assertCount(1, $source_calls);
-    $source = json_decode($source_calls[0][2], true, 512, JSON_THROW_ON_ERROR);
-    $this->assertSame('A3:D5', $source['range']);
+    $this->assertCount(2, $history, 'One write and one read assessment, without write retries.');
+    $this->assertSame('/rpc/apply_ssot_upload', $history[0]['request']->getUri()->getPath());
+    $this->assertSame('/rpc/assess_ssot_upload', $history[1]['request']->getUri()->getPath());
+    $this->assertSame('POST', $history[0]['request']->getMethod());
+    $this->assertSame((string) $history[0]['request']->getBody(), (string) $history[1]['request']->getBody());
+    $upload = json_decode((string) $history[0]['request']->getBody(), TRUE, 512, JSON_THROW_ON_ERROR)['upload'];
+    $this->assertSame('A3:D5', $upload['datasets'][0]['source']['range']);
+    $this->assertSame(3, count($upload['datasets'][0]['rows']));
+    if ($fail) {
+      $this->assertStringContainsString('Do not resubmit until an administrator', $messages[0]);
+      $this->assertStringContainsString('attempt 1', $messages[0]);
+      $reference = match ($failure) {
+        'write denied', 'write unauthorized', 'write schema error', 'connection lost', 'invalid write JSON', 'invalid write shape' => 'SSoT write for attempt 1 failed',
+        'rows differ', 'source differs' => 'SSoT attempt 1 not confirmed',
+        default => 'SSoT assessment for attempt 1 failed',
+      };
+      $this->assertStringContainsString('Report this error to the system administrator', $messages[0]);
+      $this->assertStringContainsString('search the error log for', $messages[0]);
+      $this->assertStringContainsString($reference, $messages[0]);
+      $this->assertStringContainsString('<blockquote><code>' . $reference . '</code></blockquote>', $messages[0]);
+      $this->assertTrue((bool) array_filter($logged_errors, static fn($error) => str_starts_with($error, $reference)));
+      if (in_array($failure, ['write schema error', 'assessment server error'], TRUE)) {
+        $this->assertStringNotContainsString('unavailable or the request timed out', $messages[0]);
+        $this->assertStringContainsString($failure === 'write schema error' ? 'HTTP 400' : 'HTTP 500', $messages[0]);
+        $diagnostic = implode("\n", $logged_errors);
+        $this->assertStringNotContainsString('(truncated...)', $diagnostic);
+        $this->assertStringContainsString($failure === 'write schema error' ? 'Complete write message.' : 'Complete assessment message.', $diagnostic);
+        $this->assertStringContainsString($failure === 'write schema error' ? '"code":"22023"' : '"code":"42P01"', $diagnostic);
+        $this->assertStringContainsString($failure === 'write schema error' ? '"details":"Complete write details."' : '"details":null', $diagnostic);
+        $this->assertStringContainsString($failure === 'write schema error' ? '"hint":"Check the renamed table."' : '"hint":"Restore the table name."', $diagnostic);
+        $this->assertStringNotContainsString('Do not log unrelated response fields.', $diagnostic);
+      }
+      if ($action !== '') {
+        $this->assertStringContainsString($action, $messages[0]);
+      }
+    }
     if (!$fail) {
       $this->assertSame('A3:D5', $queued['datasets'][0]['range']);
       $this->assertSame(['submitted' => 1, 'latest' => 1, 'update_repo' => 1], $updated[0]);
@@ -399,10 +518,22 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
 
   public static function submissionOutcomeProvider(): array {
     return [
-      'successful upload' => [FALSE, FALSE],
-      'partial upload' => [TRUE, FALSE],
-      'successful resubmission' => [FALSE, TRUE],
-      'partial resubmission' => [TRUE, TRUE],
+      'successful upload' => ['', FALSE],
+      'successful resubmission' => ['', TRUE],
+      'write permission denied' => ['write denied', FALSE],
+      'write database schema error' => ['write schema error', FALSE],
+      'assessment database server error' => ['assessment server error', FALSE],
+      'write authentication failed' => ['write unauthorized', FALSE],
+      'connection lost but intended state present' => ['connection lost', TRUE],
+      'invalid write response' => ['invalid write JSON', FALSE],
+      'unexpected write shape' => ['invalid write shape', FALSE],
+      'data assessment mismatch' => ['rows differ', FALSE],
+      'source assessment mismatch' => ['source differs', TRUE],
+      'read assessment permission denied' => ['assessment denied', TRUE],
+      'read assessment connection failure' => ['assessment disconnected', FALSE],
+      'unreadable assessment' => ['invalid assessment JSON', FALSE],
+      'missing dataset assessment' => ['incomplete assessment', FALSE],
+      'inconsistent assessment' => ['inconsistent assessment', FALSE],
     ];
   }
 

@@ -567,7 +567,8 @@ class SsotUploadPermissionsTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Are you sure');
     $this->submitForm([], 'Confirm');
     $this->assertSession()->addressEquals('/admin/config/workbc/ssot/upload/high-opportunity-occupations');
-    $this->assertSession()->pageTextContains('An error occurred while updating');
+    $this->assertSession()->pageTextContains('could not be verified');
+    $this->assertSession()->pageTextContains('Do not resubmit until an administrator has checked');
     $this->assertSession()->pageTextNotContains('Are you sure');
     $this->getSession()->visit($confirmation_url);
     $this->assertSession()->statusCodeEquals(404);

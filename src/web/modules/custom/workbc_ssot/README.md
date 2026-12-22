@@ -116,9 +116,8 @@ grants must be migrated.
                                                    │ submitForm()
                                                    ▼
             ┌──────────────────────────────────────────────────────────────┐
-            │ for each TOC dataset:                                        │
-            │   a. replace (DELETE+POST) or upsert (GET→PATCH|POST)        │
-            │   b. upsert `sources` row (period, date, file, sheet, range) │
+            │ a. one apply_ssot_upload RPC: all datasets and sources        │
+            │ b. separate assess_ssot_upload RPC: compare intended data     │
             │ c. mark the validation attempt submitted and latest          │
             │ d. if "Update SSoT repo": queue `ssot_uploader` item         │
             │ e. invalidate log caches                                     │
@@ -139,9 +138,26 @@ grants must be migrated.
             └──────────────────────────────────────────────────────────────┘
 ```
 
-Validation happens **entirely before any write**. PostgREST has no cross-request
-transactions, so if dataset *N* fails mid-way, datasets 1..*N-1* stay written; the
-error message lists which ones succeeded, and a re-upload is idempotent.
+Validation happens **entirely before any write**. One PostgREST RPC transaction
+updates all datasets and source records; a database error rolls back all of them.
+A separate read-only assessment always follows the write attempt, including
+permission errors, connection failures and malformed responses. Success requires
+both a valid write acknowledgement and an assessment matching every affected
+dataset and its source metadata. An assessment proves only the state at its read
+snapshot: another upload may change that state, and a timed-out transaction may
+still be running.
+
+Writes are never automatically retried. Unconfirmed writes, mismatches and failed
+assessments display the attempt number and an exact error-log search phrase to
+report to the system administrator. Error logs retain the complete PostgREST
+`code`, `message`, `details` and `hint` fields rather than Guzzle's truncated
+response summary. Administrators should check API
+permissions, connectivity, responses and current SSoT contents before resubmission.
+These cases do not mark the attempt submitted or queue a repository update,
+even if the SSoT transaction actually committed. Administrators must reconcile
+that outcome; Drupal's log and GitHub queue are outside the SSoT transaction.
+Reference reads reject malformed/empty lookup lists and invalid crosscheck data;
+these infrastructure failures cannot be bypassed with *Ignore validation errors*.
 Every validation submission first creates an unsubmitted log entry, including
 input errors and invalid spreadsheets. Uploaded files are retained and registered
 as used by the log, including on failure. Ordinary form errors remain on the
@@ -372,12 +388,15 @@ the form selection, otherwise validation fails pointing at that cell.
 
 ### Write modes and `sources`
 
-- `replace`: `DELETE /<endpoint>` then `POST` all rows. Use for snapshot tables that
-  have no period column.
-- `upsert`: `GET /<endpoint>?<match>`; `PATCH` if found, `POST` otherwise. Payload is a
-  single object for records, an array for tables.
+- `replace`: the upload RPC replaces all rows of the allowlisted snapshot table.
+- `upsert`: the monthly upload RPC uses `ON CONFLICT (year, month) DO UPDATE`,
+  leaving other months untouched. Rows must include every table column, using
+  explicit NULLs where applicable; missing columns are rejected.
 - `sources` upsert per dataset: `{period, date, filename, endpoint, sheet, range, label[, author]}`,
-  matched by `endpoint` (+ `period` when `sources = 'period'`).
+  matched by endpoint for snapshot tables, or endpoint and period for monthly data.
+  All row and source changes share a transaction. The database enforces the
+  supported endpoints and modes; adding a new form also requires updating the
+  RPC allowlist. No arbitrary table names, filters or SQL are accepted.
 
 Before writing, `prepareRows()` resolves lookup columns (`industry`, `region`) to SSoT
 keys using the same normalisation as the SQL functions `normalize_industry_name()` /
@@ -622,15 +641,23 @@ $config['workbc']['ssot_repo'] = [
 ```
 
 Requirements: `phpoffice/phpspreadsheet`, the Drupal `file` module with a configured
-private file system (`private://ssot/`), and a working cron.
+private file system (`private://ssot/`), a working cron, and the
+`apply_ssot_upload(jsonb)` / `assess_ssot_upload(jsonb)` functions from
+`workbc-ssot/postgres-init/init.sql`. Deploy these functions and reload PostgREST's
+schema before deploying the Drupal changes; there is no non-atomic CRUD fallback.
+Older database snapshots, including those restored after the main project's
+bootstrap, require reinstalling the RPCs. API requests have a 10-second connection
+timeout and a 120-second total timeout; database administrators should configure
+an appropriate server-side statement timeout as well.
 
 ## Database: `workbc_ssot_log`
 
 One row per validation attempt (not per dataset), including attempts that fail
 or are never confirmed. After all SSoT writes succeed, that row becomes submitted
 and latest, and other submitted rows for the same datasheet and period cease to
-be latest. This log update is serialized and transactional; the SSoT writes
-themselves are not transactional.
+be latest. This log update is serialized and transactional, but is separate from
+the atomic SSoT upload transaction. Submission requires a successful post-write
+read assessment.
 
 | Column | Meaning |
 |--------|---------|
@@ -714,6 +741,7 @@ manually.
 | `SsotUploadAccessTest` | upload permission isolation, administrator access, landing page and route declarations |
 | `SsotUploadValidationTest` | every `type` rule (pass/fail/blank), `warn_only`, `same_sign`, `equal`, `sum` tolerance, the three `crosscheck_*` rules, cell/row/sheet addressing in messages, industry/region name normalisation and lookup rules, skill/interest/TEER/similarity/importance/proficiency string rules, NOC codes checked against the SSoT list |
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
+| `SsotUploadApiReadTest` | direct and Batch permission, connection, malformed-response and missing-reference failures remain blocking even with errors ignored |
 | `SsotUploadBatchTest` | direct/batch snapshot equivalence across row chunks, reference reuse, aggregates, empty datasets, ignored errors, interruptions, expired chunks and cleanup |
 | `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |
