@@ -12,8 +12,8 @@
     <div class="container-lg">
       <div class="breadcrumb-container">
         <div class="breadcrumb-content">
-          <nav aria-label="breadcrumb">
-            <h2 id="system-breadcrumb" class="visually-hidden">{{ 'Breadcrumb'|t }}</h2>
+          <nav aria-labelledby="breadcrumb-label">
+            <span id="breadcrumb-label" class="visually-hidden notranslate" translate="no">{{ 'Breadcrumb'|t }}</span>
             <ol class="breadcrumb">
             {% for item in breadcrumb %}
               <li class="breadcrumb-item">

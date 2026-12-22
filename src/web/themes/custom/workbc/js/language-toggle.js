@@ -44,6 +44,9 @@
         $('.language-toggle-link.nav-link, .language-toggle-link.mm-listitem__text').text(isFrench ? 'English' : 'Français')
           .attr('lang', isFrench ? 'en' : 'fr');
 
+        $('#breadcrumb-label').text(isFrench ? "Fil d'Ariane" : 'Breadcrumb')
+          .attr('lang', isFrench ? 'fr' : 'en');
+
         if (isFrench) {
           $('.french-callout-french').addClass('is-hidden');
           $('.french-callout-english').removeClass('is-hidden');
