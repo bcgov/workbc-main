@@ -18,15 +18,6 @@
         }
       });
 
-      function updateSplash(panel) {
-        const $parent = $(`#${panel.dataset.mmParent}`, offCanvas);
-        if ($parent.length > 0 && $parent[0].dataset.splash) {
-          if (!$(".megamenu-splash", panel).length) {
-            $(panel).append(`<div class="megamenu-splash">${$parent[0].dataset.splash}</div>`);
-          }
-        }
-      }
-
       let parentId = null;
       function updateFocus(panel) {
         setTimeout(() => {
@@ -39,11 +30,9 @@
         mmenuApi.bind('open:after', () => {
           const panel = $(".mm-panel--opened", offCanvas)[0];
           updateFocus(panel);
-          updateSplash(panel);
         });
         mmenuApi.bind('openPanel:before', (panel) => {
           updateFocus(panel);
-          updateSplash(panel);
         });
       });
 
