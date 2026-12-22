@@ -11,5 +11,34 @@
 </span>
 
 <div class="mobile-nav__panel">
-  {{ include('@responsive_menu/responsive-menu-off-canvas.html.twig') }}
+  {% import _self as menus %}
+  {{ menus.menu_links(items, attributes, 0) }}
 </div>
+
+{% macro menu_links(items, attributes, menu_level) %}
+  {% import _self as menus %}
+  {% if items %}
+    {% if menu_level == 0 %}
+      <ul{{ attributes }}>
+    {% else %}
+      <ul>
+    {% endif %}
+    {% for item in items %}
+      {% set classes = [
+        item.in_active_trail ? 'menu-item--active-trail',
+      ] %}
+      <li{{ item.attributes.addClass(classes) }}>
+        {{ link(item.title, item.url) }}
+        {% if item.below %}
+          {% if item.splash %}<div>{% endif %}
+          {{ menus.menu_links(item.below, attributes, menu_level + 1) }}
+          {% if item.splash %}
+            <div class="megamenu-splash">{{ item.splash }}</div>
+          </div>
+          {% endif %}
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  {% endif %}
+{% endmacro %}
