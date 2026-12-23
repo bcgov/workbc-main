@@ -36,6 +36,25 @@
   color: $workbc_palette_dark_default;
 }
 
+.nav-user button.language-toggle-link,
+.mm-listitem button.language-toggle-link {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.mm-listitem button.language-toggle-link {
+  width: 100%;
+}
+
 .nav-user a.dropdown-toggle,
 .nav-user ul.dropdown-menu a.nav-link {
   font-weight: bold;

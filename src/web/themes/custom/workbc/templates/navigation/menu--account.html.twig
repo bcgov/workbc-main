@@ -54,7 +54,7 @@
     %}
     <li{{ attributes_li }}>
       {% if id == 'workbc_custom.language_toggle' %}
-        {{ link(page_is_french ? 'English' : 'Français', item.url, item.attributes.addClass(classes_link).setAttribute('lang', page_is_french ? 'en' : 'fr')) }}
+        <button type="button" class="language-toggle-link notranslate nav-link" lang="{{ page_is_french ? 'en' : 'fr' }}">{{ page_is_french ? 'English' : 'Français' }}</button>
       {% else %}
         {{ link(item.title, item.url, item.attributes.addClass(classes_link)) }}
       {% endif %}

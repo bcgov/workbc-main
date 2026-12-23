@@ -36,7 +36,7 @@
         });
       });
 
-      $(once("mobileNavClose", ".menu-name--account > a", context))
+      $(once("mobileNavClose", ".menu-name--account > a, .menu-name--account > button", context))
       .not('#menu-item-unlogged-account')
       .not('#menu-item-logged-account')
       .on('click' , function() {
