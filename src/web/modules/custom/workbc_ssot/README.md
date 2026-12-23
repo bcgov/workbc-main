@@ -39,6 +39,14 @@ workflow regenerates the SSoT snapshot.
 | [`src/Form/SsotUploadLmmuForm.php`](./src/Form/SsotUploadLmmuForm.php) | Monthly LMMU spreadsheet → `monthly_labour_market_updates`. |
 | [`src/Form/SsotUploadIndustryProfileForm.php`](./src/Form/SsotUploadIndustryProfileForm.php) | Yearly Industry Profile spreadsheet → `industry_outlook`. |
 | [`src/Form/SsotUploadLabourForceSurveyForm.php`](./src/Form/SsotUploadLabourForceSurveyForm.php) | Yearly LFS datasheet (2 tabs) → 4 `labour_force_survey_*` datasets. |
+| [`src/Form/SsotUploadCareerProfileForm.php`](./src/Form/SsotUploadCareerProfileForm.php) | Yearly Career Profile spreadsheet → `career_provincial`, `career_regional`. |
+| [`src/Form/SsotUploadCareerTransitionOpportunitiesForm.php`](./src/Form/SsotUploadCareerTransitionOpportunitiesForm.php) | Career Transition Opportunities spreadsheet → `career_transition_opportunities`. |
+| [`src/Form/SsotUploadHighOpportunityOccupationsForm.php`](./src/Form/SsotUploadHighOpportunityOccupationsForm.php) | High Opportunity Occupations spreadsheet → `high_opportunity_occupations`. |
+| [`src/Form/SsotUploadOpeningsCareersForm.php`](./src/Form/SsotUploadOpeningsCareersForm.php) | Job Openings by Industry spreadsheet → `openings_careers`. |
+| [`src/Form/SsotUploadOpeningsIndustryForm.php`](./src/Form/SsotUploadOpeningsIndustryForm.php) | Top 10 Careers by Aggregate Industry spreadsheet → `openings_industry`. |
+| [`src/Form/SsotUploadRegionalProfileForm.php`](./src/Form/SsotUploadRegionalProfileForm.php) | Regional Profile spreadsheet → `regional_labour_market_outlook`, `regional_top_occupations`. |
+| [`src/Form/SsotUploadSkillsCareerProfileForm.php`](./src/Form/SsotUploadSkillsCareerProfileForm.php) | Skills Data for Career Profiles spreadsheet → `skills`. |
+| [`src/Form/SsotUploadWagesForm.php`](./src/Form/SsotUploadWagesForm.php) | Wage Data spreadsheet → `wages`. |
 | [`src/Plugin/QueueWorker/SsotUploader.php`](./src/Plugin/QueueWorker/SsotUploader.php) | Cron queue worker that pushes the uploaded file to GitHub and dispatches a workflow. |
 | [`src/Plugin/views/filter/SsotDatasetFilter.php`](./src/Plugin/views/filter/SsotDatasetFilter.php) | Views exposed datasheet filter, using the form registry. |
 | [`src/SsotUploadLog.php`](./src/SsotUploadLog.php) | Shared display of saved validation results. |
@@ -222,6 +230,28 @@ unknown; no SSoT data is written.
 
 Every form is a thin declaration on top of `SsotUploadFormBase`. Common fields on
 the input form:
+
+The complete registered-form inventory is generated from
+[`SsotUploadForms::FORMS`](./src/SsotUploadForms.php). One datasheet may write more
+than one endpoint:
+
+| Datasheet | Form class | Dataset endpoint(s) |
+|---|---|---|
+| Labour Market Monthly Update | `SsotUploadLmmuForm` | `monthly_labour_market_updates` |
+| Industry Profile | `SsotUploadIndustryProfileForm` | `industry_outlook` |
+| Labour Force Survey | `SsotUploadLabourForceSurveyForm` | `labour_force_survey_industry`, `labour_force_survey_regional_employment`, `labour_force_survey_regional_industry_region`, `labour_force_survey_regional_industry_province` |
+| Career Profile | `SsotUploadCareerProfileForm` | `career_provincial`, `career_regional` |
+| Career Transition Opportunities | `SsotUploadCareerTransitionOpportunitiesForm` | `career_transition_opportunities` |
+| High Opportunity Occupations | `SsotUploadHighOpportunityOccupationsForm` | `high_opportunity_occupations` |
+| Job Openings by Industry | `SsotUploadOpeningsCareersForm` | `openings_careers` |
+| Top 10 Careers by Aggregate Industry | `SsotUploadOpeningsIndustryForm` | `openings_industry` |
+| Regional Profile | `SsotUploadRegionalProfileForm` | `regional_labour_market_outlook`, `regional_top_occupations` |
+| Skills Data for Career Profiles | `SsotUploadSkillsCareerProfileForm` | `skills` |
+| Wage Data | `SsotUploadWagesForm` | `wages` |
+
+Each form's `$toc` declaration below defines its worksheet, ranges, field order,
+normalization and validation. The entries link to the form classes above; the
+route and permission inventory appears in the Routes table.
 
 | Field | Type | Notes |
 |-------|------|-------|
