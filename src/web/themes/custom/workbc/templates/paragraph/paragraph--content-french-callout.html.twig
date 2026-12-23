@@ -54,11 +54,11 @@
   <div{{ attributes.addClass(classes, 'french-callout-french', page_is_french ? 'is-hidden') }} >
     <div class="container-lg scroll-container french-callout notranslate">
       <div class="french-callout-container">
-        <div class="french-callout-title">Les services de WorkBC sont offerts en français.</div>
-        <div class="french-callout-subtitle">WorkBC services, resources and information are available in French.</div>
+        <div class="french-callout-title" lang="fr">Les services de WorkBC sont offerts en français.</div>
+        <div class="french-callout-subtitle" lang="en">WorkBC services, resources and information are available in French.</div>
       </div>
       <div>
-        <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continuer en français</a></div>
+        <button type="button" class="french-callout-label btn-secondary language-toggle-link" lang="fr">Continuer en français</button>
       </div>
    </div>
   </div>
@@ -66,11 +66,11 @@
   <div{{ attributes.removeClass('french-callout-french', 'is-hidden').addClass('french-callout-english', not page_is_french ? 'is-hidden') }}>
       <div class="container-lg scroll-container french-callout notranslate">
         <div class="french-callout-container">
-          <div class="french-callout-title">WorkBC services are available in English.</div>
-          <div class="french-callout-subtitle">Les services de WorkBC sont offerts en anglais.</div>
+          <div class="french-callout-title" lang="en">WorkBC services are available in English.</div>
+          <div class="french-callout-subtitle" lang="fr">Les services de WorkBC sont offerts en anglais.</div>
         </div>
         <div>
-          <div class="french-callout-label btn-secondary"><a href="" class="language-toggle-link">Continue in English</a></div>
+          <button type="button" class="french-callout-label btn-secondary language-toggle-link" lang="en">Continue in English</button>
         </div>
       </div>
   </div>

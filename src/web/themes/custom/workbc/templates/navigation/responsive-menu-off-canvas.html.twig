@@ -23,12 +23,16 @@
     {% else %}
       <ul>
     {% endif %}
-    {% for item in items %}
+    {% for id, item in items %}
       {% set classes = [
         item.in_active_trail ? 'menu-item--active-trail',
       ] %}
       <li{{ item.attributes.addClass(classes) }}>
-        {{ link(item.title, item.url) }}
+        {% if id == 'workbc_custom.language_toggle' %}
+          <button type="button" class="language-toggle-link notranslate mm-listitem__text" lang="fr">{{ item.title }}</button>
+        {% else %}
+          {{ link(item.title, item.url) }}
+        {% endif %}
         {% if item.below %}
           {% if item.splash %}<div>{% endif %}
           {{ menus.menu_links(item.below, attributes, menu_level + 1) }}

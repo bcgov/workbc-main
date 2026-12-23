@@ -19,9 +19,17 @@
 
   .french-callout-label {
     @include link-chevron;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
 
-    a {
-      color: $workbc_palette_dark_secondary;
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $workbc_palette_dark_secondary;
+      outline-offset: 2px;
     }
   }
 
