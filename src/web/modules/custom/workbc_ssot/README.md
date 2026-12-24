@@ -209,11 +209,26 @@ crosscheck data in one operation. This and each dataset-wide check must still
 fit within a request's memory/time limits. The final confirmation's SSoT writes
 remain synchronous; this batch performs validation only.
 
+The uploader records an INFO-level `SSoT upload memory` entry in the `workbc`
+log for workbook preparation, each dataset aggregate check, validation snapshot
+finalization, SSoT payload assembly and the synchronous SSoT write/assessment.
+Entries include the datasheet, attempt ID when available, endpoint and row
+count, PHP used/allocated baseline and peak bytes, peak increase, configured
+PHP `memory_limit`, and elapsed milliseconds. Batch preparation includes
+chunking and temporary-store writes; aggregate measurements include restoring
+the full dataset rows. Use representative uploads to collect measurements for
+capacity planning; each stage is measured within its PHP request.
+
 Normalized input and validation output are stored as private temporary chunks
 in `workbc_ssot_validation`, with reference lookups reused between requests.
+Table extraction yields one worksheet row at a time, avoiding a second full
+range array while retaining formula calculation and normalization behavior.
 The Batch API state contains only a random key and progress metadata, not the
-growing result list. Completion assembles the existing snapshot once, updates
-the pending log entry, and deletes the temporary chunks. Resubmissions retain
+growing result list. Completion retains detailed failures, warnings and
+aggregate results while summarizing successful checks; it updates the pending
+log entry and keeps normalized row chunks for the confirmation step. The rows
+are restored only when assembling the SSoT payload, then deleted after
+confirmation, cancellation, or replacement validation. Resubmissions retain
 only the original attempt's metadata, never its old validation snapshot, so
 each chunk's overhead is independent of that snapshot's size. The private
 completed form state is removed after confirmation, cancelling error results or retrying
@@ -773,6 +788,7 @@ manually.
 | `SsotUploadFormBaseTest` | `buildContext` (month wrap, periods), `interpolate`, case-insensitive tab lookup, column derivation for tables (incl. `value` fields), range/field width mismatch, `fill_down`, N/A normalisation, formula evaluation, `prepareRows` casting and key resolution, and a declaration-consistency check of every shipped form's TOC |
 | `SsotUploadApiReadTest` | direct and Batch permission, connection, malformed-response and missing-reference failures remain blocking even with errors ignored |
 | `SsotUploadBatchTest` | direct/batch snapshot equivalence across row chunks, reference reuse, aggregates, empty datasets, ignored errors, interruptions, expired chunks and cleanup |
+| `SsotUploadMemoryTest` | stage metrics are logged with operation results and when a measured operation throws |
 | `SsotDatasetFilterTest` | datasheet options from the upload-form registry |
 | `SsotUploadWorkbookTest` | end-to-end regression against real workbooks in `tests/fixtures/`: LFS (4 datasets), Industry Profile and LMMU payloads are compared cell-by-cell with the CSVs the `workbc-ssot` migrator produced from the same files; also fault injection (unknown region/industry, bad numbers) |
 | `SsotUploaderTest` | Contents API upload/create, generic dispatch with dataset metadata and workbook identity, and failure propagation without network calls |

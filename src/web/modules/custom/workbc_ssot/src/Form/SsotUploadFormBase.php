@@ -13,6 +13,7 @@ use Drupal\file\Entity\File;
 use Drupal\workbc_ssot\Routing\SsotUploadAccess;
 use Drupal\workbc_ssot\SsotUploadLog;
 use Drupal\workbc_ssot\SsotUploadBatch;
+use Drupal\workbc_ssot\SsotUploadMemory;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -420,21 +421,32 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       ]);
       $form_state->setErrorByName('source_file', $this->t('Could not validate the spreadsheet. @advice No SSoT data was written.', ['@advice' => $this->ssotFailureAdvice($e)]));
     }
-    $this->recordValidationAttempt($form_state);
+    SsotUploadMemory::measure('validation_snapshot_finalization', fn() => $this->recordValidationAttempt($form_state), $this->memoryContext($form_state));
   }
 
   /**
    * Read and validate the workbook directly, using the same batch primitives.
    */
   protected function validateUpload(FormStateInterface $form_state): void {
-    $this->prepareValidation($form_state);
+    SsotUploadMemory::measure(
+      'workbook_preparation',
+      fn() => $this->prepareValidation($form_state),
+      $this->memoryContext($form_state, 'all', fn(): int => array_sum(array_map(
+        static fn(array $dataset): int => count($dataset['rows']),
+        $form_state->get('datasets') ?? []
+      )))
+    );
     if ($form_state->getErrors()) {
       return;
     }
     foreach ($form_state->get('datasets') as $endpoint => $dataset) {
       try {
         $validated = $this->validateDatasetRows($endpoint, $dataset, $form_state->get('crosschecks')[$endpoint] ?? NULL, (bool) $form_state->getValue('warn_only'));
-        $aggregate = $this->validateDatasetAggregate($endpoint, $dataset['rows'], (bool) $form_state->getValue('warn_only'));
+        $aggregate = SsotUploadMemory::measure(
+          'dataset_aggregate_validation',
+          fn() => $this->validateDatasetAggregate($endpoint, $dataset['rows'], (bool) $form_state->getValue('warn_only')),
+          $this->memoryContext($form_state, $endpoint, count($dataset['rows']))
+        );
         array_push($validated['results'], ...$aggregate);
         $validated['applied'] += count($aggregate);
         $this->storeValidationResults($form_state, $endpoint, $dataset, $validated);
@@ -450,6 +462,18 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       }
     }
     $this->finishValidation($form_state);
+  }
+
+  /**
+   * Returns identifying details for upload-stage memory measurements.
+   */
+  protected function memoryContext(FormStateInterface $form_state, string $endpoint = 'all', int|string|\Closure|null $rows = NULL): array {
+    return [
+      'datasheet' => static::$id,
+      'attempt' => $form_state->get('log_id'),
+      'endpoint' => $endpoint,
+      'rows' => $rows ?? 'unknown',
+    ];
   }
 
   /**
@@ -636,9 +660,19 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     if ($this->toc[$endpoint]['shape'] === 'table') {
       $snapshot['table_rows'][$endpoint] = ['first_row' => $dataset['first_row'], 'count' => $validated['row_count'] ?? count($dataset['rows'])];
     }
-    $snapshot['datasets'][$endpoint] = $validated['results'];
+    $snapshot['datasets'][$endpoint] = $this->validationDetailsToRetain($validated['results']);
+    $snapshot['successes_summarized'] = TRUE;
     $snapshot['validation_counts'][$endpoint] = $validated['applied'];
     $form_state->set('validation_snapshot', $snapshot);
+  }
+
+  /**
+   * Retains detailed failures and warnings while keeping aggregate results.
+   */
+  public function validationDetailsToRetain(array $results): array {
+    return array_values(array_filter($results, static fn(array $result): bool =>
+      ($result['scope'] ?? NULL) === 'aggregate' || $result['result'] !== 'success'
+    ));
   }
 
   public function finishValidation(FormStateInterface $form_state): void {
@@ -753,28 +787,45 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
       if (!$log_id) {
         throw new \LogicException('The validation attempt is missing from the upload log.');
       }
-      $source_metadata = [];
-      foreach ($this->toc as $endpoint => $entry) {
-        $source_metadata[$endpoint] = $this->sourceMetadata($endpoint, $entry, $this->datasets[$endpoint]);
-      }
-      $upload = ['datasets' => []];
-      foreach ($this->toc as $endpoint => $entry) {
-        $rows = $this->prepareRows($entry, $this->datasets[$endpoint]['rows']);
-        $source = [
-          'period' => $ssot_period,
-          'date' => $ssot_date,
-          'filename' => $file->getFilename(),
-          'endpoint' => $endpoint,
-          'sheet' => $entry['sheet'],
-          'range' => $source_metadata[$endpoint]['range'],
-          'label' => $this->interpolate($this->label, $context),
-        ];
-        if (!is_null($this->author)) {
-          $source['author'] = $this->author;
+      $validation_key = $form_state->get('validation_key');
+      $payload = SsotUploadMemory::measure('ssot_payload_assembly', function () use ($ssot_period, $ssot_date, $file, $context, $validation_key): array {
+        if ($validation_key) {
+          $this->datasets = SsotUploadBatch::restoreDatasets($validation_key, static::class);
         }
-        $upload['datasets'][] = ['endpoint' => $endpoint, 'rows' => $rows, 'source' => $source];
-      }
-      if (!$this->applyAndAssessSsotUpload($upload, (int) $log_id)) {
+        $source_metadata = [];
+        foreach ($this->toc as $endpoint => $entry) {
+          $source_metadata[$endpoint] = $this->sourceMetadata($endpoint, $entry, $this->datasets[$endpoint]);
+        }
+        $upload = ['datasets' => []];
+        foreach ($this->toc as $endpoint => $entry) {
+          $rows = $this->prepareRows($entry, $this->datasets[$endpoint]['rows']);
+          $source = [
+            'period' => $ssot_period,
+            'date' => $ssot_date,
+            'filename' => $file->getFilename(),
+            'endpoint' => $endpoint,
+            'sheet' => $entry['sheet'],
+            'range' => $source_metadata[$endpoint]['range'],
+            'label' => $this->interpolate($this->label, $context),
+          ];
+          if (!is_null($this->author)) {
+            $source['author'] = $this->author;
+          }
+          $upload['datasets'][] = ['endpoint' => $endpoint, 'rows' => $rows, 'source' => $source];
+        }
+        return ['upload' => $upload, 'source_metadata' => $source_metadata];
+      }, $this->memoryContext($form_state, 'all', fn(): int => array_sum(array_map(
+        static fn(array $dataset): int => count($dataset['rows']),
+        $this->datasets ?? []
+      ))));
+      $upload = $payload['upload'];
+      $source_metadata = $payload['source_metadata'];
+      $row_count = array_sum(array_map(static fn(array $dataset): int => count($dataset['rows']), $this->datasets));
+      if (!SsotUploadMemory::measure(
+        'ssot_write_and_assessment',
+        fn() => $this->applyAndAssessSsotUpload($upload, (int) $log_id),
+        $this->memoryContext($form_state, 'all', $row_count)
+      )) {
         return;
       }
       $written = array_keys($this->toc);
@@ -1042,7 +1093,7 @@ abstract class SsotUploadFormBase extends ConfirmFormBase {
     if (($entry['shape'] ?? 'record') === 'table') {
       $range = $this->resolveTableRange($sheet, $entry['range']);
       [[, $row_start], [, $row_end]] = $this->tableRangeBoundaries($range);
-      $values = $sheet->rangeToArray($range, null, true, false, false);
+      $values = $sheet->rangeToArrayYieldRows($range, null, true, false, false);
       $rows = [];
       $previous = [];
       foreach ($values as $cells) {

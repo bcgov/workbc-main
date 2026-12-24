@@ -27,6 +27,9 @@ class SsotUploadBatchTest extends SsotUploadTestBase {
     $state->setValues($values);
     $state->set('validation_snapshot', $snapshot);
     $form = new BatchTestForm();
+    $logger = $this->createMock(LoggerChannelFactoryInterface::class);
+    $logger->method('get')->willReturn($this->createMock(LoggerChannelInterface::class));
+    \Drupal::getContainer()->set('logger.factory', $logger);
     $form->direct($state);
     $expected = $state->get('validation_snapshot');
     BatchTestForm::$nocLoads = 0;
@@ -53,8 +56,6 @@ class SsotUploadBatchTest extends SsotUploadTestBase {
     $factory->method('get')->with('workbc_ssot_validation')->willReturn($store);
     $account = $this->createMock(AccountInterface::class);
     $account->method('hasPermission')->willReturn(TRUE);
-    $logger = $this->createMock(LoggerChannelFactoryInterface::class);
-    $logger->method('get')->willReturn($this->createMock(LoggerChannelInterface::class));
     $container = \Drupal::getContainer();
     $container->set('tempstore.private', $factory);
     $container->set('current_user', $account);
@@ -86,7 +87,6 @@ class SsotUploadBatchTest extends SsotUploadTestBase {
         $this->assertLessThan((int) ceil($rows / 100) + 9, $calls);
       } while ($progress < 1);
       $completed = SsotUploadBatch::completed('test-key', BatchTestForm::class);
-      $this->assertSame(['test-key'], array_keys($data));
       $this->assertSame(1, BatchTestForm::$nocLoads);
       if ($failure !== '') {
         $this->assertFalse($completed['confirmation']);
@@ -94,6 +94,7 @@ class SsotUploadBatchTest extends SsotUploadTestBase {
         $this->assertSame($failure === 'missing-results' ? 0 : 100, $completed['validation_snapshot']['table_rows']['example']['count']);
         $this->assertSame($failure === 'missing-results' ? 0 : 600, $completed['validation_snapshot']['validation_counts']['example']);
         $this->assertNull($completed['datasets']);
+        $this->assertArrayNotHasKey('datasets', $data['test-key']);
       }
       else {
         $this->assertSame($expected, $completed['validation_snapshot']);
@@ -102,11 +103,27 @@ class SsotUploadBatchTest extends SsotUploadTestBase {
         $this->assertSame(3, BatchTestForm::$aggregateCalls);
         $this->assertSame((int) ceil($rows / 100) + 7, $calls);
         $this->assertSame(6 * $rows + 1, $completed['validation_snapshot']['validation_counts']['example']);
+        $this->assertTrue($completed['validation_snapshot']['successes_summarized']);
+        if (!empty($completed['rule_errors'])) {
+          $this->assertArrayNotHasKey('datasets', $data['test-key']);
+        }
+        else {
+          $this->assertSame(['example', 'record', 'empty'], array_keys($data['test-key']['datasets']));
+          $this->assertArrayNotHasKey('rows', $data['test-key']['datasets']['example']['metadata']);
+          $this->assertArrayHasKey('test-key:example:rows:0', $data);
+          $this->assertArrayNotHasKey('test-key:example:results:0', $data);
+          $restored = SsotUploadBatch::restoreDatasets('test-key', BatchTestForm::class);
+          $this->assertCount($rows, $restored['example']['rows']);
+          $this->assertCount(1, $restored['record']['rows']);
+          $this->assertSame([], $restored['empty']['rows']);
+        }
       }
       $this->assertNull(SsotUploadBatch::completed('test-key', TestGenericForm::class));
       SsotUploadBatch::process('test-key', $context);
       $this->assertSame(1, $context['finished']);
       $this->assertSame($completed, SsotUploadBatch::completed('test-key', BatchTestForm::class));
+      SsotUploadBatch::delete('test-key');
+      $this->assertSame([], $data);
     }
     finally {
       BatchTestForm::$interrupt = FALSE;

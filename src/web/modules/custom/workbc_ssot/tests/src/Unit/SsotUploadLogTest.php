@@ -34,6 +34,31 @@ class SsotUploadLogTest extends SsotUploadTestBase {
     $this->assertCount(6, SsotUploadLog::rowDetails($snapshot, 'skills', 17641)['#items']);
   }
 
+  public function testCompactedSnapshotSummarizesSuccessAndRetainsFailureRows(): void {
+    $snapshot = [
+      'successes_summarized' => TRUE,
+      'datasets' => ['skills' => [
+        ['row' => 4, 'result' => 'warning', 'message' => 'Review this value'],
+        ['row' => 7, 'result' => 'error', 'message' => 'Invalid value'],
+        ['result' => 'success', 'message' => 'All NOCs are represented', 'scope' => 'aggregate'],
+      ]],
+      'table_rows' => ['skills' => ['first_row' => 2, 'count' => 10]],
+      'validation_counts' => ['skills' => 64],
+    ];
+
+    $dataset = SsotUploadLog::validationDetails($snapshot, 123)['datasets']['skills'];
+
+    $this->assertSame('62 validation checks passed.', (string) $dataset['success']['results']['#items'][0]['#markup']);
+    $this->assertArrayNotHasKey('rows', $dataset['success']);
+    $this->assertSame('⚠️ Row 4', (string) $dataset['warning']['rows']['rows'][4]['#title']);
+    $this->assertSame('❌ Row 7', (string) $dataset['error']['rows']['rows'][7]['#title']);
+    $this->assertSame(['error' => [7], 'warning' => [4]], array_filter(
+      SsotUploadLog::rowGroups($snapshot, 'skills'),
+      static fn(array $rows): bool => $rows !== []
+    ));
+    $this->assertSame('All NOCs are represented', $dataset['success']['aggregate']['results']['#items'][0]['#markup']);
+  }
+
   public function testTableRowsAreGroupedByWorstResult(): void {
     $snapshot = [
       'datasets' => ['example' => [

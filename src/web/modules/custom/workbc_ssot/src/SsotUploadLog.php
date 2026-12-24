@@ -53,6 +53,15 @@ class SsotUploadLog {
           $aggregate_groups[$result['result']][] = ['#markup' => $result['message']];
         }
       }
+      $total = $snapshot['validation_counts'][$endpoint] ?? count($results);
+      if (!empty($snapshot['successes_summarized'])) {
+        $success_count = max(0, $total - $counts_by_status['error'] - $counts_by_status['warning']);
+        if ($success_count) {
+          $groups['success'][] = [
+            '#markup' => new TranslatableMarkup('@count validation checks passed.', ['@count' => number_format($success_count)]),
+          ];
+        }
+      }
       if ($log_id !== NULL && isset($snapshot['table_rows'][$endpoint])) {
         foreach (self::rowGroups($snapshot, $endpoint) as $status => $numbers) {
           if ($numbers) {
@@ -63,8 +72,10 @@ class SsotUploadLog {
       elseif (isset($snapshot['table_rows'][$endpoint])) {
         $table = $snapshot['table_rows'][$endpoint];
         $rows = [];
-        for ($i = 0; $i < $table['count']; $i++) {
-          $rows[$table['first_row'] + $i] = [];
+        if (empty($snapshot['successes_summarized'])) {
+          for ($i = 0; $i < $table['count']; $i++) {
+            $rows[$table['first_row'] + $i] = [];
+          }
         }
         foreach ($results as $result) {
           if (($result['scope'] ?? null) !== 'aggregate' && isset($result['row'])) {
@@ -98,7 +109,7 @@ class SsotUploadLog {
         '@dataset' => $endpoint,
         '@errors' => number_format($counts_by_status['error']),
         '@warnings' => number_format($counts_by_status['warning']),
-        '@total' => number_format($snapshot['validation_counts'][$endpoint] ?? count($results)),
+        '@total' => number_format($total),
       ];
       $title = isset($snapshot['validation_counts'][$endpoint])
         ? new TranslatableMarkup('@dataset: @errors errors, @warnings warnings out of @total validations', $counts)
@@ -129,7 +140,7 @@ class SsotUploadLog {
               ],
             ];
           }
-          if (isset($snapshot['table_rows'][$endpoint])) {
+          if (isset($snapshot['table_rows'][$endpoint]) && !($status === 'success' && !empty($snapshot['successes_summarized']))) {
             $dataset[$status]['rows'] = $groups[$status];
           }
           else {
@@ -151,15 +162,17 @@ class SsotUploadLog {
   public static function rowGroups(array $snapshot, string $dataset): array {
     $table = $snapshot['table_rows'][$dataset];
     $statuses = [];
-    for ($i = 0; $i < $table['count']; $i++) {
-      $statuses[$table['first_row'] + $i] = 'success';
+    if (empty($snapshot['successes_summarized'])) {
+      for ($i = 0; $i < $table['count']; $i++) {
+        $statuses[$table['first_row'] + $i] = 'success';
+      }
     }
     foreach ($snapshot['datasets'][$dataset] as $result) {
       if (($result['scope'] ?? NULL) === 'aggregate' || !isset($result['row'])) {
         continue;
       }
       $row = $result['row'];
-      if ($result['result'] === 'error' || ($result['result'] === 'warning' && $statuses[$row] !== 'error')) {
+      if ($result['result'] === 'error' || ($result['result'] === 'warning' && ($statuses[$row] ?? NULL) !== 'error')) {
         $statuses[$row] = $result['result'];
       }
     }

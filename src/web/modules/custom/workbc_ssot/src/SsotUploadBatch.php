@@ -87,30 +87,39 @@ class SsotUploadBatch {
     try {
       switch ($job['stage']) {
         case 'prepare':
-          $state = self::state($job);
-          $form->prepareValidation($state);
-          $job['errors'] = array_map('strval', $state->getErrors());
-          $state->clearErrors();
-          foreach ($state->get('datasets') ?? [] as $endpoint => $dataset) {
-            $chunks = array_chunk($dataset['rows'], self::CHUNK_SIZE);
-            $job['datasets'][$endpoint] = [
-              'metadata' => array_diff_key($dataset, ['rows' => TRUE]),
-              'count' => count($dataset['rows']),
-              'chunks' => count($chunks),
-              'validated' => 0,
-              'applied' => 0,
-              'aggregate' => [],
-            ];
-            foreach ($chunks as $index => $rows) {
-              $store->set("$key:$endpoint:rows:$index", $rows);
+          SsotUploadMemory::measure('workbook_preparation', function () use ($key, &$job, $form, $store, &$context): void {
+            $state = self::state($job);
+            $form->prepareValidation($state);
+            $job['errors'] = array_map('strval', $state->getErrors());
+            $state->clearErrors();
+            foreach ($state->get('datasets') ?? [] as $endpoint => $dataset) {
+              $chunks = array_chunk($dataset['rows'], self::CHUNK_SIZE);
+              $job['datasets'][$endpoint] = [
+                'metadata' => array_diff_key($dataset, ['rows' => TRUE]),
+                'count' => count($dataset['rows']),
+                'chunks' => count($chunks),
+                'validated' => 0,
+                'applied' => 0,
+                'aggregate' => [],
+              ];
+              foreach ($chunks as $index => $rows) {
+                $store->set("$key:$endpoint:rows:$index", $rows);
+              }
+              $job['total'] += count($dataset['rows']);
             }
-            $job['total'] += count($dataset['rows']);
-          }
-          $storage = $state->getStorage();
-          unset($storage['datasets']);
-          $job['storage'] = $storage;
-          $job['stage'] = $job['errors'] || !$job['datasets'] ? 'finish' : 'rows';
-          $context['message'] = t('Spreadsheet prepared. Validating @total rows.', ['@total' => $job['total']]);
+            $storage = $state->getStorage();
+            unset($storage['datasets']);
+            $job['storage'] = $storage;
+            $job['stage'] = $job['errors'] || !$job['datasets'] ? 'finish' : 'rows';
+            $context['message'] = t('Spreadsheet prepared. Validating @total rows.', ['@total' => $job['total']]);
+          }, [
+            'datasheet' => $form::getUploadId(),
+            'attempt' => $job['storage']['log_id'] ?? NULL,
+            'endpoint' => 'all',
+            'rows' => static function () use (&$job): int {
+              return $job['total'];
+            },
+          ]);
           break;
 
         case 'rows':
@@ -145,18 +154,30 @@ class SsotUploadBatch {
 
         case 'aggregate':
           $endpoint = array_keys($job['datasets'])[$job['dataset_index']];
-          $rows = self::rows($key, $endpoint, $job['datasets'][$endpoint]['chunks']);
-          $aggregate = $form->validateDatasetAggregate($endpoint, $rows, (bool) ($job['values']['warn_only'] ?? FALSE));
-          $job['datasets'][$endpoint]['aggregate'] = $aggregate;
-          $job['datasets'][$endpoint]['applied'] += count($aggregate);
-          $job['dataset_index']++;
-          $job['chunk'] = 0;
-          $job['stage'] = $job['dataset_index'] === count($job['datasets']) ? 'finish' : 'rows';
+          SsotUploadMemory::measure('dataset_aggregate_validation', function () use ($key, $endpoint, &$job, $form): void {
+            $rows = self::rows($key, $endpoint, $job['datasets'][$endpoint]['chunks']);
+            $aggregate = $form->validateDatasetAggregate($endpoint, $rows, (bool) ($job['values']['warn_only'] ?? FALSE));
+            $job['datasets'][$endpoint]['aggregate'] = $aggregate;
+            $job['datasets'][$endpoint]['applied'] += count($aggregate);
+            $job['dataset_index']++;
+            $job['chunk'] = 0;
+            $job['stage'] = $job['dataset_index'] === count($job['datasets']) ? 'finish' : 'rows';
+          }, [
+            'datasheet' => $form::getUploadId(),
+            'attempt' => $job['storage']['log_id'] ?? NULL,
+            'endpoint' => $endpoint,
+            'rows' => $job['datasets'][$endpoint]['count'],
+          ]);
           $context['message'] = t('Dataset-wide validations completed for @dataset.', ['@dataset' => $endpoint]);
           break;
 
         case 'finish':
-          self::finalize($key, $job, $form);
+          SsotUploadMemory::measure('validation_snapshot_finalization', fn() => self::finalize($key, $job, $form), [
+            'datasheet' => $form::getUploadId(),
+            'attempt' => $job['storage']['log_id'] ?? NULL,
+            'endpoint' => 'all',
+            'rows' => $job['total'],
+          ]);
           $context['finished'] = 1;
           $context['message'] = t('Validation results saved.');
           return;
@@ -199,10 +220,11 @@ class SsotUploadBatch {
       $results = [];
       try {
         for ($index = 0; $index < $dataset['validated']; $index++) {
-          array_push($results, ...self::required("$key:$endpoint:results:$index"));
+          $chunk_results = self::required("$key:$endpoint:results:$index");
+          array_push($results, ...$form->validationDetailsToRetain($chunk_results));
         }
         if (!$job['errors']) {
-          $datasets[$endpoint] = $dataset['metadata'] + ['rows' => self::rows($key, $endpoint, $dataset['chunks'])];
+          $datasets[$endpoint] = $dataset['metadata'];
         }
       }
       catch (\UnexpectedValueException $e) {
@@ -227,9 +249,20 @@ class SsotUploadBatch {
     $state->set('confirmation', !$state->getErrors());
     $state->set('validation_values', $job['values']);
     $storage = $state->getStorage();
+    $can_confirm = !$state->getErrors() && !$state->get('rule_errors');
     $state->clearErrors();
-    self::store()->set($key, ['class' => $job['class'], 'completed' => TRUE, 'storage' => $storage]);
-    self::cleanupChunks($key, $job);
+    $completed = ['class' => $job['class'], 'completed' => TRUE, 'storage' => $storage];
+    if ($can_confirm) {
+      $completed['datasets'] = [];
+      foreach ($job['datasets'] as $endpoint => $dataset) {
+        $completed['datasets'][$endpoint] = [
+          'metadata' => $dataset['metadata'],
+          'chunks' => $dataset['chunks'],
+        ];
+      }
+    }
+    self::store()->set($key, $completed);
+    self::cleanupChunks($key, $job, $can_confirm);
   }
 
   public static function finished(bool $success, array $results, array $operations, string $elapsed): RedirectResponse {
@@ -254,16 +287,41 @@ class SsotUploadBatch {
     return $job['storage'];
   }
 
-  private static function cleanupChunks(string $key, array $job): void {
+  /**
+   * Restores the row data needed to build the confirmed SSoT payload.
+   */
+  public static function restoreDatasets(string $key, string $class): array {
+    $job = self::store()->get($key);
+    if (!$job || empty($job['completed']) || $job['class'] !== $class ||
+        empty($job['storage']['confirmation']) || !empty($job['storage']['rule_errors']) ||
+        !isset($job['datasets'])) {
+      throw new \RuntimeException('Validated spreadsheet data is no longer available. Please upload the spreadsheet again.');
+    }
+    $datasets = [];
+    foreach ($job['datasets'] as $endpoint => $dataset) {
+      $datasets[$endpoint] = $dataset['metadata'] + [
+        'rows' => self::rows($key, $endpoint, $dataset['chunks']),
+      ];
+    }
+    return $datasets;
+  }
+
+  private static function cleanupChunks(string $key, array $job, bool $keep_rows = FALSE): void {
     foreach ($job['datasets'] as $endpoint => $dataset) {
       for ($index = 0; $index < $dataset['chunks']; $index++) {
-        self::store()->delete("$key:$endpoint:rows:$index");
+        if (!$keep_rows) {
+          self::store()->delete("$key:$endpoint:rows:$index");
+        }
         self::store()->delete("$key:$endpoint:results:$index");
       }
     }
   }
 
   public static function delete(string $key): void {
+    $job = self::store()->get($key);
+    if ($job && isset($job['datasets'])) {
+      self::cleanupChunks($key, $job);
+    }
     self::store()->delete($key);
   }
 

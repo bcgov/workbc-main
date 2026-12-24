@@ -757,15 +757,17 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
         }
         $snapshot = json_decode($saved['validation_results'], TRUE, 512, JSON_THROW_ON_ERROR);
         $this->assertSame(['first_row' => 3, 'count' => 3], $snapshot['table_rows']['example']);
-        $this->assertSame([3, 3, 4, 4, 5, 5], array_column($snapshot['datasets']['example'], 'row'));
+        $row_results = array_filter($snapshot['datasets']['example'], static fn(array $result): bool => ($result['scope'] ?? NULL) !== 'aggregate');
+        $this->assertNotContains('success', array_column($row_results, 'result'));
+        $this->assertTrue($snapshot['successes_summarized']);
         $this->assertSame($aggregate ? 7 : 6, $snapshot['validation_counts']['example']);
         $this->assertSame($aggregate && $local_warning ? 'success' : ($global_warning ? 'overridden' : 'failure'), $saved['valid']);
         $this->assertSame($blocked, (bool) $state->get('rule_errors'));
         $display = SsotUploadLog::validationDetails($snapshot)['datasets']['example'];
-        $this->assertSame('✅ Row 3', (string) $display['success']['rows'][0]['#title']);
+        $this->assertStringContainsString('validation checks passed.', (string) $display['success']['results']['#items'][0]['#markup']);
+        $this->assertArrayNotHasKey('rows', $display['success']);
         $this->assertSame('⚠️ Row 4', (string) $display['warning']['rows'][0]['#title']);
         if ($aggregate) {
-          $this->assertSame('✅ Row 5', (string) $display['success']['rows'][1]['#title']);
           $this->assertSame([['num', [100, null, 200]]], $aggregate_calls);
           $aggregate_status = $global_warning || $local_warning ? 'warning' : 'error';
           $result = end($snapshot['datasets']['example']);
@@ -779,7 +781,7 @@ class SsotUploadFormBaseTest extends SsotUploadTestBase {
           $status = $global_warning ? 'warning' : 'error';
           $index = $global_warning ? 1 : 0;
           $this->assertSame(($global_warning ? '⚠️' : '❌') . ' Row 5', (string) $display[$status]['rows'][$index]['#title']);
-          $this->assertCount(2, $display[$status]['rows'][$index]['results']['#items']);
+          $this->assertCount(1, $display[$status]['rows'][$index]['results']['#items']);
         }
         return;
       }
